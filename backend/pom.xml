@@ -68,6 +68,19 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- Rate Limiting: Bucket4j Token Bucket -->
+        <dependency>
+            <groupId>com.bucket4j</groupId>
+            <artifactId>bucket4j-core</artifactId>
+            <version>8.10.1</version>
+        </dependency>
+
+        <!-- Bounded In-Memory Cache for Client Buckets -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
         <!-- Dotenv for local environment variable loading -->
         <dependency>
             <groupId>io.github.cdimascio</groupId>

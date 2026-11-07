@@ -5,6 +5,12 @@ import com.rentfair.config.SerpApiProperties;
 import com.rentfair.exception.MissingApiKeyException;
 import com.rentfair.exception.SerpApiNetworkException;
 import com.rentfair.exception.SerpApiRateLimitException;
+import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
+import io.github.bucket4j.ConsumptionProbe;
+import io.github.bucket4j.Refill;
+import io.github.bucket4j.TimeMeter;
+import io.github.bucket4j.local.LocalBucketBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatusCode;
@@ -13,7 +19,12 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.time.Duration;
 
+/**
+ * Client for interacting with the SerpApi Google search engine.
+ * Includes Layer 2 outbound burst-and-average-rate limiting to govern external calls.
+ */
 @Component
 public class SerpApiClient {
 
@@ -21,10 +32,37 @@ public class SerpApiClient {
 
     private final RestClient restClient;
     private final SerpApiProperties properties;
+    private final Bucket outboundBucket;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public SerpApiClient(RestClient restClient, SerpApiProperties properties) {
+        this(restClient, properties, null);
+    }
+
+    public SerpApiClient(RestClient restClient, SerpApiProperties properties, TimeMeter timeMeter) {
         this.restClient = restClient;
         this.properties = properties;
+
+        Bandwidth limit = Bandwidth.classic(
+                properties.getOutboundRateLimitCapacity(),
+                Refill.greedy(
+                        properties.getOutboundRateLimitRefillTokens(),
+                        Duration.ofSeconds(properties.getOutboundRateLimitRefillDurationSeconds())
+                )
+        );
+
+        LocalBucketBuilder builder = Bucket.builder().addLimit(limit);
+        if (timeMeter != null) {
+            builder.withCustomTimePrecision(timeMeter);
+        }
+        this.outboundBucket = builder.build();
+    }
+
+    /**
+     * Returns the internal outbound Bucket for testing or metrics inspection.
+     */
+    public Bucket getOutboundBucket() {
+        return outboundBucket;
     }
 
     /**
@@ -34,6 +72,19 @@ public class SerpApiClient {
         String apiKey = properties.getApiKey();
         if (apiKey == null || apiKey.trim().isEmpty() || "your_serpapi_api_key_here".equals(apiKey)) {
             throw new MissingApiKeyException("SERPAPI_API_KEY is missing or unconfigured. Please set it in .env or your environment.");
+        }
+
+        // Layer 2 Outbound Rate Limiting Check
+        if (properties.isOutboundRateLimitEnabled()) {
+            ConsumptionProbe probe = outboundBucket.tryConsumeAndReturnRemaining(1);
+            if (!probe.isConsumed()) {
+                long retryAfter = Math.max(1, (long) Math.ceil(probe.getNanosToWaitForRefill() / 1_000_000_000.0));
+                log.warn("Application-wide SerpApi outbound rate limit reached. Retry after {} seconds.", retryAfter);
+                throw new SerpApiRateLimitException(
+                        "SerpApi outbound rate limit exceeded. Please retry later.",
+                        retryAfter
+                );
+            }
         }
 
         URI uri = UriComponentsBuilder.fromHttpUrl(properties.getBaseUrl())
@@ -55,7 +106,7 @@ public class SerpApiClient {
                     .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
                         int statusCode = res.getStatusCode().value();
                         if (statusCode == 429) {
-                            throw new SerpApiRateLimitException("SerpApi query rate limit reached (HTTP 429).");
+                            throw new SerpApiRateLimitException("SerpApi query rate limit reached (HTTP 429).", 60);
                         }
                         if (statusCode == 401 || statusCode == 403) {
                             throw new MissingApiKeyException("Invalid or unauthorized SERPAPI_API_KEY.");
@@ -78,7 +129,7 @@ public class SerpApiClient {
                     throw new MissingApiKeyException("SerpApi rejected API key: " + errorMsg);
                 }
                 if (errorMsg.toLowerCase().contains("rate") || errorMsg.toLowerCase().contains("quota")) {
-                    throw new SerpApiRateLimitException("SerpApi rate limit/quota reached: " + errorMsg);
+                    throw new SerpApiRateLimitException("SerpApi rate limit/quota reached: " + errorMsg, 60);
                 }
                 throw new SerpApiNetworkException("SerpApi error: " + errorMsg);
             }

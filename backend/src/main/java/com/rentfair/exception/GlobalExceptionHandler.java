@@ -4,6 +4,7 @@ import com.rentfair.dto.ApiErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -30,16 +31,35 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
     }
 
-    @ExceptionHandler(SerpApiRateLimitException.class)
-    public ResponseEntity<ApiErrorResponse> handleRateLimit(SerpApiRateLimitException ex, HttpServletRequest request) {
-        log.warn("SerpApi rate limit reached: {}", ex.getMessage());
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleRateLimitExceeded(RateLimitExceededException ex, HttpServletRequest request) {
+        log.warn("Ingress rate limit exceeded on {}: {}", request.getRequestURI(), ex.getMessage());
         ApiErrorResponse error = new ApiErrorResponse(
                 HttpStatus.TOO_MANY_REQUESTS.value(),
                 "RATE_LIMIT_EXCEEDED",
                 ex.getMessage(),
-                request.getRequestURI()
+                request.getRequestURI(),
+                List.of("Retry after " + ex.getRetryAfterSeconds() + " seconds")
         );
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(error);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(error);
+    }
+
+    @ExceptionHandler(SerpApiRateLimitException.class)
+    public ResponseEntity<ApiErrorResponse> handleSerpApiRateLimit(SerpApiRateLimitException ex, HttpServletRequest request) {
+        log.warn("SerpApi rate limit reached on {}: {}", request.getRequestURI(), ex.getMessage());
+        long retryAfter = ex.getRetryAfterSeconds() > 0 ? ex.getRetryAfterSeconds() : 60;
+        ApiErrorResponse error = new ApiErrorResponse(
+                HttpStatus.TOO_MANY_REQUESTS.value(),
+                "RATE_LIMIT_EXCEEDED",
+                ex.getMessage(),
+                request.getRequestURI(),
+                List.of("Retry after " + retryAfter + " seconds")
+        );
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter))
+                .body(error);
     }
 
     @ExceptionHandler(InvalidSearchParameterException.class)
