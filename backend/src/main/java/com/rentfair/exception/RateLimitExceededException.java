@@ -1,4 +1,4 @@
-﻿package com.rentfair.exception;
+package com.rentfair.exception;
 
 /**
  * Thrown when an ingress API rate limit or locality cost limit has been exceeded.

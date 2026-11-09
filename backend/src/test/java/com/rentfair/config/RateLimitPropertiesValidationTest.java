@@ -1,4 +1,4 @@
-﻿package com.rentfair.config;
+package com.rentfair.config;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

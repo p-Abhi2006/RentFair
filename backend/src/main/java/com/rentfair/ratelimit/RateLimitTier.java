@@ -1,4 +1,4 @@
-﻿package com.rentfair.ratelimit;
+package com.rentfair.ratelimit;
 
 public enum RateLimitTier {
     COMPARISON("comparison"),

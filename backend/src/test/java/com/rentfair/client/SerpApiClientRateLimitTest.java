@@ -1,4 +1,4 @@
-﻿package com.rentfair.client;
+package com.rentfair.client;
 
 import com.rentfair.config.SerpApiProperties;
 import com.rentfair.exception.SerpApiRateLimitException;

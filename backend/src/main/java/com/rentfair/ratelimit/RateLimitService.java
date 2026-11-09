@@ -1,4 +1,4 @@
-﻿package com.rentfair.ratelimit;
+package com.rentfair.ratelimit;
 
 import com.rentfair.config.RateLimitProperties;
 import com.rentfair.exception.RateLimitExceededException;
