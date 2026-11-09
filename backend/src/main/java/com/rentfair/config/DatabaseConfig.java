@@ -60,8 +60,20 @@ public class DatabaseConfig {
                 config.setUsername(username);
                 config.setPassword(password);
                 config.setDriverClassName("org.postgresql.Driver");
-                config.setMaximumPoolSize(10);
-                config.setMinimumIdle(2);
+
+                // Conservative pool sizing for single-instance Render 512 MB service
+                config.setMaximumPoolSize(4);
+                config.setMinimumIdle(1);
+
+                // Fast-fail timeouts: fail fast (3s) rather than blocking thread for 30s
+                config.setConnectionTimeout(3000);              // 3 seconds acquisition timeout
+                config.setValidationTimeout(1000);              // 1 second validation timeout (must be < connectionTimeout)
+
+                // Network resilience: retire aging connections and keep idle connections alive
+                config.setMaxLifetime(900000);                  // 15 minutes max lifetime (must be >= 30s)
+                config.setIdleTimeout(300000);                  // 5 minutes idle timeout (applies when minIdle < maxPoolSize)
+                config.setKeepaliveTime(120000);                // 2 minutes keepalive probe (30s <= keepaliveTime < maxLifetime)
+
                 return new HikariDataSource(config);
             } catch (Exception e) {
                 log.warn("Failed to parse DATABASE_URL as postgres:// URI ({}), falling back to standard config", e.getMessage());
@@ -80,7 +92,10 @@ public class DatabaseConfig {
         }
         config.setUsername(defaultUsername);
         config.setPassword(defaultPassword);
-        config.setMaximumPoolSize(10);
+        config.setMaximumPoolSize(4);
+        config.setMinimumIdle(1);
+        config.setConnectionTimeout(3000);
+        config.setValidationTimeout(1000);
         return new HikariDataSource(config);
     }
 }

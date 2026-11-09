@@ -1,4 +1,4 @@
-﻿package com.rentfair.ratelimit;
+package com.rentfair.ratelimit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -38,6 +38,11 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     private final RateLimitProperties properties;
     private final ObjectMapper objectMapper;
 
+    public RateLimitingFilter(RateLimitService rateLimitService, ClientIpResolver clientIpResolver) {
+        this(rateLimitService, clientIpResolver, new RateLimitProperties(), new ObjectMapper().registerModule(new JavaTimeModule()));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public RateLimitingFilter(RateLimitService rateLimitService,
                               ClientIpResolver clientIpResolver,
                               RateLimitProperties properties,
@@ -89,13 +94,15 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private RateLimitTier mapUriToTier(String uri) {
+    public RateLimitTier mapUriToTier(String uri) {
         if (uri == null) {
             return null;
         }
 
-        // Tier 4: Health Check Probes
-        if (uri.equals("/api/health") || uri.equals("/api/v1/health") || uri.equals("/health")) {
+        // Tier 4: Health Check Probes (aggregate, liveness, and readiness endpoints)
+        if (uri.equals("/api/health") || uri.startsWith("/api/health/")
+                || uri.equals("/api/v1/health") || uri.startsWith("/api/v1/health/")
+                || uri.equals("/health") || uri.startsWith("/health/")) {
             return RateLimitTier.HEALTH;
         }
 
