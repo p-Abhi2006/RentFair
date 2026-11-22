@@ -142,7 +142,7 @@ class StatisticalEngineConsistencyTest {
         assertEquals(100, target.getFairnessScore());
         assertEquals("FAIR", target.getFairnessCategory());
         assertFalse(target.getIsStatisticalOutlier());
-        assertTrue(target.getFairnessExplanation().contains("aligns with the locality median"));
+        assertTrue(target.getFairnessExplanation().contains("aligns with the comparable median"));
     }
 
     @Test
@@ -200,7 +200,7 @@ class StatisticalEngineConsistencyTest {
         assertFalse(highPremium.getIsStatisticalOutlier(), "Rent within upper fence must NEVER be marked as statistical outlier");
         assertEquals("SIGNIFICANTLY_ABOVE_TYPICAL", highPremium.getFairnessCategory(), "Variance > 25% is categorized as SIGNIFICANTLY_ABOVE_TYPICAL");
         assertFalse(highPremium.getFairnessExplanation().contains("outlier"));
-        assertTrue(highPremium.getFairnessExplanation().contains("+29.6% above the locality median"));
+        assertTrue(highPremium.getFairnessExplanation().contains("29.6% above the comparable median"));
 
         // Lower: Rent 15,000 (variance -44.4%, but strictly > 11k lower fence)
         RentalListingDto deepDiscount = createListing("t-disc", "Koramangala", 15000, 2, "APARTMENT", 1000, "u-disc", "Discount Flat");
@@ -209,7 +209,7 @@ class StatisticalEngineConsistencyTest {
         assertFalse(deepDiscount.getIsStatisticalOutlier(), "Rent within lower fence must NEVER be marked as statistical outlier");
         assertEquals("SIGNIFICANTLY_BELOW_TYPICAL", deepDiscount.getFairnessCategory());
         assertFalse(deepDiscount.getFairnessExplanation().contains("outlier"));
-        assertTrue(deepDiscount.getFairnessExplanation().contains("below the locality median"));
+        assertTrue(deepDiscount.getFairnessExplanation().contains("44.4% below the comparable median"));
     }
 
     @Test

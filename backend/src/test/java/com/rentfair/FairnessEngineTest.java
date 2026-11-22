@@ -174,9 +174,142 @@ class FairnessEngineTest {
         assertEquals(80, engine.calculateFairnessScore(-10.0));
         assertEquals(58, engine.calculateFairnessScore(20.8));
         assertEquals(50, engine.calculateFairnessScore(25.0));
+        assertEquals(50, engine.calculateFairnessScore(-25.0));
         assertEquals(0, engine.calculateFairnessScore(50.0));
+        assertEquals(0, engine.calculateFairnessScore(-50.0));
         assertEquals(0, engine.calculateFairnessScore(75.0));
+        assertEquals(0, engine.calculateFairnessScore(-100.0));
         assertNull(engine.calculateFairnessScore(null));
+        assertNull(engine.calculateFairnessScore(Double.NaN), "NaN variance must return null, never 0");
+        assertNull(engine.calculateFairnessScore(Double.POSITIVE_INFINITY), "Infinity variance must return null, never 0");
+        assertNull(engine.calculateFairnessScore(Double.NEGATIVE_INFINITY), "-Infinity variance must return null, never 0");
+    }
+
+    @Test
+    void testScoreAndClassificationAgreement() {
+        // Wide IQR baseline so in-fence variance thresholds can be tested cleanly:
+        // [20k, 25k, 30k, 35k, 40k, 45k, 50k, 60k] -> median = 37,500;
+        // Better: exact median 40,000 with wide fences:
+        // [16k, 24k, 32k, 40k, 40k, 48k, 56k, 64k] -> median = 40,000, Q1 = 28,000, Q3 = 52,000, IQR = 24,000
+        // minTypical = max(0, 28k - 36k) = 0, maxTypical = 52k + 36k = 88,000
+        List<RentalListingDto> widePool = List.of(
+                createListing("w1", "Indiranagar", 16000, 2, "APARTMENT", 1000, "wu1"),
+                createListing("w2", "Indiranagar", 24000, 2, "APARTMENT", 1000, "wu2"),
+                createListing("w3", "Indiranagar", 32000, 2, "APARTMENT", 1000, "wu3"),
+                createListing("w4", "Indiranagar", 40000, 2, "APARTMENT", 1000, "wu4"),
+                createListing("w5", "Indiranagar", 40000, 2, "APARTMENT", 1000, "wu5"),
+                createListing("w6", "Indiranagar", 48000, 2, "APARTMENT", 1000, "wu6"),
+                createListing("w7", "Indiranagar", 56000, 2, "APARTMENT", 1000, "wu7"),
+                createListing("w8", "Indiranagar", 64000, 2, "APARTMENT", 1000, "wu8")
+        );
+
+        // -50% -> score 0, SIGNIFICANTLY_BELOW_TYPICAL (NOT FAIR, NOT ABOVE_TYPICAL)
+        RentalListingDto neg50 = createListing("t-n50", "Indiranagar", 20000, 2, "APARTMENT", 1000, "tn50");
+        engine.evaluateListing(neg50, widePool);
+        assertEquals(-50.0, neg50.getVariancePercentage());
+        assertEquals(0, neg50.getFairnessScore());
+        assertEquals("SIGNIFICANTLY_BELOW_TYPICAL", neg50.getFairnessCategory());
+
+        // -25% -> score 50, BELOW_TYPICAL (boundary: variance < -25.0 is SIGNIFICANTLY_BELOW_TYPICAL)
+        RentalListingDto neg25 = createListing("t-n25", "Indiranagar", 30000, 2, "APARTMENT", 1000, "tn25");
+        engine.evaluateListing(neg25, widePool);
+        assertEquals(-25.0, neg25.getVariancePercentage());
+        assertEquals(50, neg25.getFairnessScore());
+        assertEquals("BELOW_TYPICAL", neg25.getFairnessCategory());
+
+        // -20% -> score 60, BELOW_TYPICAL
+        RentalListingDto neg20 = createListing("t-n20", "Indiranagar", 32000, 2, "APARTMENT", 1000, "tn20");
+        engine.evaluateListing(neg20, widePool);
+        assertEquals(-20.0, neg20.getVariancePercentage());
+        assertEquals(60, neg20.getFairnessScore());
+        assertEquals("BELOW_TYPICAL", neg20.getFairnessCategory());
+
+        // -10% -> score 80, FAIR (in-fence band: -15.0 <= variance <= +10.0)
+        RentalListingDto neg10 = createListing("t-n10", "Indiranagar", 36000, 2, "APARTMENT", 1000, "tn10");
+        engine.evaluateListing(neg10, widePool);
+        assertEquals(-10.0, neg10.getVariancePercentage());
+        assertEquals(80, neg10.getFairnessScore());
+        assertEquals("FAIR", neg10.getFairnessCategory());
+
+        // 0% -> score 100, FAIR
+        RentalListingDto zeroVar = createListing("t-0", "Indiranagar", 40000, 2, "APARTMENT", 1000, "t0");
+        engine.evaluateListing(zeroVar, widePool);
+        assertEquals(0.0, zeroVar.getVariancePercentage());
+        assertEquals(100, zeroVar.getFairnessScore());
+        assertEquals("FAIR", zeroVar.getFairnessCategory());
+
+        // +10% -> score 80, FAIR (upper inclusive boundary of FAIR)
+        RentalListingDto pos10 = createListing("t-p10", "Indiranagar", 44000, 2, "APARTMENT", 1000, "tp10");
+        engine.evaluateListing(pos10, widePool);
+        assertEquals(10.0, pos10.getVariancePercentage());
+        assertEquals(80, pos10.getFairnessScore());
+        assertEquals("FAIR", pos10.getFairnessCategory());
+
+        // +20% -> score 60, ABOVE_TYPICAL
+        RentalListingDto pos20 = createListing("t-p20", "Indiranagar", 48000, 2, "APARTMENT", 1000, "tp20");
+        engine.evaluateListing(pos20, widePool);
+        assertEquals(20.0, pos20.getVariancePercentage());
+        assertEquals(60, pos20.getFairnessScore());
+        assertEquals("ABOVE_TYPICAL", pos20.getFairnessCategory());
+
+        // +25% -> score 50, ABOVE_TYPICAL (upper inclusive boundary of ABOVE_TYPICAL)
+        RentalListingDto pos25 = createListing("t-p25", "Indiranagar", 50000, 2, "APARTMENT", 1000, "tp25");
+        engine.evaluateListing(pos25, widePool);
+        assertEquals(25.0, pos25.getVariancePercentage());
+        assertEquals(50, pos25.getFairnessScore());
+        assertEquals("ABOVE_TYPICAL", pos25.getFairnessCategory());
+
+        // +50% -> score 0, SIGNIFICANTLY_ABOVE_TYPICAL (NEVER ABOVE_TYPICAL, NEVER FAIR)
+        RentalListingDto pos50 = createListing("t-p50", "Indiranagar", 60000, 2, "APARTMENT", 1000, "tp50");
+        engine.evaluateListing(pos50, widePool);
+        assertEquals(50.0, pos50.getVariancePercentage());
+        assertEquals(0, pos50.getFairnessScore());
+        assertEquals("SIGNIFICANTLY_ABOVE_TYPICAL", pos50.getFairnessCategory());
+    }
+
+    @Test
+    void testDetermineCategoryExactBoundariesAndInvalidInputs() {
+        FairnessEngineService.BaselineStats stats = new FairnessEngineService.BaselineStats(
+                8, 40000, 40000, 28000, 52000, 24000, 0, 88000, 40.0, 1
+        );
+
+        // Exact threshold boundaries (in-fence)
+        assertEquals("SIGNIFICANTLY_BELOW_TYPICAL", engine.determineCategory(29960, stats, -25.1, false));
+        assertEquals("BELOW_TYPICAL", engine.determineCategory(30000, stats, -25.0, false));
+        assertEquals("BELOW_TYPICAL", engine.determineCategory(33960, stats, -15.1, false));
+        assertEquals("FAIR", engine.determineCategory(34000, stats, -15.0, false));
+        assertEquals("FAIR", engine.determineCategory(40000, stats, 0.0, false));
+        assertEquals("FAIR", engine.determineCategory(44000, stats, 10.0, false));
+        assertEquals("ABOVE_TYPICAL", engine.determineCategory(44040, stats, 10.1, false));
+        assertEquals("ABOVE_TYPICAL", engine.determineCategory(50000, stats, 25.0, false));
+        assertEquals("SIGNIFICANTLY_ABOVE_TYPICAL", engine.determineCategory(50040, stats, 25.1, false));
+
+        // Zero-score extreme signed variances
+        assertEquals("SIGNIFICANTLY_BELOW_TYPICAL", engine.determineCategory(20000, stats, -50.0, false));
+        assertEquals("SIGNIFICANTLY_ABOVE_TYPICAL", engine.determineCategory(60000, stats, 50.0, false));
+
+        // NaN and Infinite variances must return null, never default to a category
+        assertNull(engine.determineCategory(40000, stats, Double.NaN, false));
+        assertNull(engine.determineCategory(40000, stats, Double.POSITIVE_INFINITY, false));
+        assertNull(engine.determineCategory(40000, stats, Double.NEGATIVE_INFINITY, false));
+    }
+
+    @Test
+    void testZeroIqrDoesNotFlagNearMedianListingAsOutlier() {
+        // 3 identical comparables at 30,000 -> IQR = 0
+        List<RentalListingDto> identicalPool = List.of(
+                createListing("eq1", "Whitefield", 30000, 2, "APARTMENT", 1000, "eu1"),
+                createListing("eq2", "Whitefield", 30000, 2, "APARTMENT", 1000, "eu2"),
+                createListing("eq3", "Whitefield", 30000, 2, "APARTMENT", 1000, "eu3")
+        );
+
+        // +3.3% above median (31,000) must be FAIR, NOT a statistical outlier!
+        RentalListingDto nearMedian = createListing("eq-t", "Whitefield", 31000, 2, "APARTMENT", 1000, "eut");
+        engine.evaluateListing(nearMedian, identicalPool);
+
+        assertFalse(nearMedian.getIsStatisticalOutlier(), "Zero IQR must not falsely trigger outlier fence for +3.3% variance");
+        assertEquals("FAIR", nearMedian.getFairnessCategory());
+        assertEquals(93, nearMedian.getFairnessScore());
     }
 
     @Test
@@ -287,5 +420,57 @@ class FairnessEngineTest {
         assertNull(unpricedTarget.getComparableCount());
         assertNull(unpricedTarget.getConfidenceScore());
         assertTrue(unpricedTarget.getFairnessExplanation().contains("Pricing is unlisted or incomplete"));
+    }
+
+    @Test
+    void testComparableMedianRentPopulationAndConsistency() {
+        // Build comparable cluster with median = 13,500
+        // e.g., 5 comparables: 11,000, 12,500, 13,500, 14,500, 16,000 -> median is 13,500
+        List<RentalListingDto> comparables = List.of(
+                createListing("c1", "Whitefield", 11000, 2, "APARTMENT", 1000, "u1"),
+                createListing("c2", "Whitefield", 12500, 2, "APARTMENT", 1000, "u2"),
+                createListing("c3", "Whitefield", 13500, 2, "APARTMENT", 1000, "u3"),
+                createListing("c4", "Whitefield", 14500, 2, "APARTMENT", 1000, "u4"),
+                createListing("c5", "Whitefield", 16000, 2, "APARTMENT", 1000, "u5")
+        );
+
+        // Case A: ₹7,000 vs ₹13,500 median
+        // Variance: ((7000 - 13500) / 13500) * 100 = -48.148% -> -48.1%
+        // Score: round(100 - |-48.1| * 2) = round(100 - 96.2) = 4
+        // Category: SIGNIFICANTLY_BELOW_TYPICAL
+        // Rupee Diff: 7000 - 13500 = -6500
+        RentalListingDto targetA = createListing("target-A", "Whitefield", 7000, 2, "APARTMENT", 1000, "uA");
+        engine.evaluateListing(targetA, comparables);
+
+        assertNotNull(targetA.getComparableMedianRent(), "Comparable median rent must be populated");
+        assertEquals(13500, targetA.getComparableMedianRent(), "Comparable median rent must equal 13,500");
+        assertEquals(-48.1, targetA.getVariancePercentage(), 0.01, "Variance must be -48.1%");
+        assertEquals(4, targetA.getFairnessScore(), "Fairness score must be 4");
+        assertEquals("SIGNIFICANTLY_BELOW_TYPICAL", targetA.getFairnessCategory());
+        assertFalse(targetA.getFairnessExplanation().contains("--"), "Explanation must not contain double negative symbols");
+        assertFalse(targetA.getFairnessExplanation().contains("-48.1% below"), "Explanation must not say '-48.1% below'");
+        assertTrue(targetA.getFairnessExplanation().contains("48.1% below the comparable median (₹13,500/mo)"),
+                "Explanation must use positive magnitude with 'below the comparable median'");
+
+        // Case B: ₹20,000 vs ₹13,500 median
+        // Variance: ((20000 - 13500) / 13500) * 100 = +48.148% -> +48.1%
+        // Score: round(100 - |48.1| * 2) = round(100 - 96.2) = 4
+        // Category: SIGNIFICANTLY_ABOVE_TYPICAL
+        // Rupee Diff: 20000 - 13500 = +6500
+        RentalListingDto targetB = createListing("target-B", "Whitefield", 20000, 2, "APARTMENT", 1000, "uB");
+        engine.evaluateListing(targetB, comparables);
+
+        assertNotNull(targetB.getComparableMedianRent(), "Comparable median rent must be populated");
+        assertEquals(13500, targetB.getComparableMedianRent(), "Comparable median rent must equal 13,500");
+        assertEquals(48.1, targetB.getVariancePercentage(), 0.01, "Variance must be +48.1%");
+        assertEquals(4, targetB.getFairnessScore(), "Fairness score must be 4");
+        assertEquals("SIGNIFICANTLY_ABOVE_TYPICAL", targetB.getFairnessCategory());
+        assertTrue(targetB.getFairnessExplanation().contains("48.1% above the comparable median (₹13,500/mo)"),
+                "Explanation must use positive magnitude with 'above the comparable median'");
+
+        // Case C: Null handling when comparables are empty or unpriced
+        RentalListingDto emptyTarget = createListing("target-empty", "Whitefield", 15000, 2, "APARTMENT", 1000, "uE");
+        engine.evaluateListing(emptyTarget, Collections.emptyList());
+        assertNull(emptyTarget.getComparableMedianRent(), "Comparable median rent must be null when comparables are empty");
     }
 }
