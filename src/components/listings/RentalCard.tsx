@@ -1,6 +1,15 @@
 import React from 'react';
 import { RentalListing } from '../../types/rental';
-import { formatCurrency, formatPricePerSqft, formatArea, formatVariance, isValidRent } from '../../utils/formatters';
+import {
+  formatCurrency,
+  formatPricePerSqft,
+  formatArea,
+  formatVariance,
+  formatRupeeDifference,
+  isValidRent,
+  isValidFairnessScore,
+  getFairnessColorDetails,
+} from '../../utils/formatters';
 import { MarketPositionScale } from '../common/MarketPositionScale';
 import {
   Bookmark,
@@ -9,17 +18,21 @@ import {
   ArrowRight,
   AlertTriangle,
   Building2,
-  Check,
   X,
+  Sparkles,
+  Info,
 } from 'lucide-react';
 
 interface RentalCardProps {
   listing: RentalListing;
+  baselineMedianRent?: number | null;
   onInspect?: (listing: RentalListing) => void;
   onToggleCompare?: (listing: RentalListing) => void;
   isCompared?: boolean;
   onToggleSave?: (listing: RentalListing) => void;
   isSaved?: boolean;
+  onTestAffordability?: (listing: RentalListing) => void;
+  onOpenAdvisor?: (listing: RentalListing) => void;
 }
 
 export const RentalCard: React.FC<RentalCardProps> = ({
@@ -29,56 +42,31 @@ export const RentalCard: React.FC<RentalCardProps> = ({
   isCompared = false,
   onToggleSave,
   isSaved = false,
+  onTestAffordability,
+  onOpenAdvisor,
 }) => {
   const variance = formatVariance(listing.variancePercentage);
   const isRentAvailable = isValidRent(listing.rentAmount);
   const isAreaAvailable = listing.carpetAreaSqft != null && !isNaN(listing.carpetAreaSqft) && listing.carpetAreaSqft > 0;
+  const isAssessed = isValidFairnessScore(listing.fairnessScore) && listing.fairnessCategory != null;
+  const hasVariance = listing.variancePercentage != null && !isNaN(listing.variancePercentage) && isFinite(listing.variancePercentage);
 
-  // Semantic category color for integrated badge
-  const getCategoryStyles = () => {
-    if (!listing.fairnessCategory) {
-      return {
-        badgeBg: 'bg-slate-800/80 text-slate-300 border-slate-700/80',
-        label: 'Unassessed',
-      };
-    }
-    switch (listing.fairnessCategory) {
-      case 'SIGNIFICANTLY_BELOW_TYPICAL':
-      case 'HIGHLY_COMPETITIVE':
-      case 'BELOW_TYPICAL':
-        return {
-          badgeBg: 'bg-teal-950/80 text-teal-300 border-teal-700/80',
-          label: 'Below Typical',
-        };
-      case 'FAIR':
-        return {
-          badgeBg: 'bg-sky-950/80 text-sky-300 border-sky-700/80',
-          label: 'Near Typical',
-        };
-      case 'ABOVE_TYPICAL':
-      case 'SLIGHTLY_HIGH':
-      case 'SIGNIFICANTLY_ABOVE_TYPICAL':
-      case 'OVERPRICED':
-      case 'EXTREME_OUTLIER':
-        return {
-          badgeBg: 'bg-amber-950/80 text-amber-300 border-amber-700/80',
-          label: 'Above Typical',
-        };
-      default:
-        return {
-          badgeBg: 'bg-slate-800/80 text-slate-300 border-slate-700/80',
-          label: 'Unassessed',
-        };
-    }
-  };
+  // Compute exact rupee difference against the listing's own comparable median benchmark
+  const benchmarkMedian = isValidRent(listing.comparableMedianRent)
+    ? listing.comparableMedianRent
+    : null;
+  const rupeeDiff = benchmarkMedian != null
+    ? formatRupeeDifference(listing.rentAmount, benchmarkMedian)
+    : null;
 
-  const catStyles = getCategoryStyles();
+  // Semantic category color and label strictly from backend's authoritative category
+  const catStyles = getFairnessColorDetails(isAssessed ? listing.fairnessCategory : null);
 
   const [imageError, setImageError] = React.useState(false);
 
   return (
     <article
-      className="group/card rounded-2xl bg-rf-surface border border-rf-border hover:border-teal-500/50 hover:bg-rf-surface-elevated/90 transition-all duration-200 hover:-translate-y-1 hover:shadow-card flex flex-col overflow-hidden font-sans"
+      className={`group/card rounded-2xl bg-rf-surface border border-rf-border ${catStyles.cardHoverBorder} hover:bg-rf-surface-elevated/90 transition-all duration-200 hover:-translate-y-1 hover:shadow-card flex flex-col overflow-hidden font-sans`}
       aria-label={`Rental listing: ${listing.title} in ${listing.locality}`}
     >
       {/* 1. LARGE PROPERTY IMAGE / ARCHITECTURAL PREVIEW */}
@@ -164,13 +152,21 @@ export const RentalCard: React.FC<RentalCardProps> = ({
           </div>
         </div>
 
-        {/* Bottom Overlay: Property Type & Outlier Tag */}
-        <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-xs pointer-events-none">
-          {listing.propertyType && (
-            <span className="px-2.5 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-md border border-white/10 text-slate-300 text-[11px] font-medium uppercase tracking-wide">
-              {listing.propertyType.replace(/_/g, ' ')}
-            </span>
-          )}
+        {/* Bottom Overlay: Property Type, Demo Tag & Outlier Tag */}
+        <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-xs pointer-events-none gap-1.5">
+          <div className="flex items-center gap-1.5">
+            {listing.propertyType && (
+              <span className="px-2.5 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-md border border-white/10 text-slate-300 text-[11px] font-medium uppercase tracking-wide">
+                {listing.propertyType.replace(/_/g, ' ')}
+              </span>
+            )}
+            {listing.isPlaceholder && (
+              <span className="px-2.5 py-0.5 rounded-md bg-amber-950/90 backdrop-blur-md border border-amber-600/70 text-amber-300 text-[11px] font-bold flex items-center gap-1 shadow-sm">
+                <Sparkles className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                <span>Demo Data</span>
+              </span>
+            )}
+          </div>
           {listing.isStatisticalOutlier && (
             <span className="ml-auto px-2.5 py-0.5 rounded-md bg-amber-950/90 border border-amber-700 text-amber-300 text-[11px] flex items-center gap-1 font-semibold">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
@@ -199,18 +195,21 @@ export const RentalCard: React.FC<RentalCardProps> = ({
                   <span className="text-sm font-normal text-slate-400">/month</span>
                 )}
               </div>
+              <div className="text-[11px] font-medium text-slate-400 mt-0.5">
+                Advertised Base Rent
+              </div>
 
-              {/* Status Indicator (Secondary - Color + Icon + Text) */}
-              <div className="mt-1 flex items-center">
+              {/* Status Indicator & Outflow Disclosure */}
+              <div className="mt-1.5 flex flex-col gap-1">
                 {isRentAvailable ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium">
-                    <Check className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
-                    <span>Price explicitly extracted</span>
-                  </span>
+                  <div className="flex items-center gap-1.5 text-[11px] text-amber-300/90 font-medium font-sans" title="Listing source confirms base rent only; society maintenance and utilities are unverified">
+                    <Info className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>Additional monthly costs not fully available</span>
+                  </div>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[11px] text-rose-400 font-medium">
                     <X className="w-3 h-3 text-rose-400 shrink-0" aria-hidden="true" />
-                    <span>Price not extracted</span>
+                    <span>Base rent not listed in source</span>
                   </span>
                 )}
               </div>
@@ -233,34 +232,53 @@ export const RentalCard: React.FC<RentalCardProps> = ({
               )}
             </div>
 
-            {/* Fairness Score & Category Indicator */}
+            {/* Market Price Alignment Score & Category Indicator */}
             <div className="shrink-0 text-right">
-              {listing.fairnessScore != null ? (
-                <div className={`px-3 py-1.5 rounded-xl border text-right ${catStyles.badgeBg}`}>
+              {isAssessed ? (
+                <div
+                  className={`px-3 py-1.5 rounded-xl border text-right ${catStyles.badgeBg} ${catStyles.badgeBorder}`}
+                  title="Market Price Alignment: Shows how closely this property's rent matches the typical rent of comparable properties. It does not measure property quality or listing authenticity."
+                >
+                  <div className="text-[10px] uppercase font-semibold tracking-wider text-slate-400 mb-0.5">
+                    Market Alignment
+                  </div>
                   <div className="flex items-baseline justify-end gap-1">
-                    <span className="text-lg font-bold tabular-nums text-white">
+                    <span className={`text-lg font-bold tabular-nums ${catStyles.badgeText}`}>
                       {listing.fairnessScore}
                     </span>
                     <span className="text-xs text-slate-400">/ 100</span>
                   </div>
-                  <span className="text-[11px] font-semibold block leading-tight mt-0.5">
+                  <span className={`text-[11px] font-semibold block leading-tight mt-0.5 ${catStyles.badgeText}`}>
                     {catStyles.label}
                   </span>
                 </div>
               ) : (
-                <span className="text-xs font-medium px-2.5 py-1.5 rounded-xl bg-slate-800/80 text-slate-400 border border-slate-700/80 inline-block">
-                  Unassessed
-                </span>
+                <div className="text-right">
+                  <div className="text-[10px] uppercase font-semibold tracking-wider text-slate-500 mb-0.5">
+                    Market Alignment
+                  </div>
+                  <span className="text-xs font-medium px-2.5 py-1.5 rounded-xl bg-slate-800/80 text-slate-400 border border-slate-700/80 inline-block">
+                    Unassessed
+                  </span>
+                </div>
               )}
             </div>
           </div>
 
-          {/* Variance annotation */}
-          {listing.variancePercentage != null && (
-            <div className="mt-2 text-xs">
-              <span className={variance.isPositive ? 'text-emerald-400 font-medium' : variance.isNeutral ? 'text-sky-400 font-medium' : 'text-amber-400 font-medium'}>
+          {/* Variance annotation (Difference in rupees and percentage) */}
+          {hasVariance && (
+            <div className="mt-2 text-xs flex flex-wrap items-center gap-1.5">
+              <span className={`${catStyles.badgeText} font-semibold tabular-nums`}>
                 {variance.text}
               </span>
+              {rupeeDiff && (
+                <>
+                  <span className="text-slate-600" aria-hidden="true">•</span>
+                  <span className={`${catStyles.badgeText} font-medium tabular-nums`}>
+                    {rupeeDiff.text}
+                  </span>
+                </>
+              )}
             </div>
           )}
 
@@ -268,6 +286,7 @@ export const RentalCard: React.FC<RentalCardProps> = ({
           <div className="mt-3.5 pt-3 border-t border-rf-border/80">
             <MarketPositionScale
               variancePercentage={listing.variancePercentage}
+              category={isAssessed ? listing.fairnessCategory : null}
               compact={true}
             />
           </div>
@@ -288,33 +307,64 @@ export const RentalCard: React.FC<RentalCardProps> = ({
           </div>
         </div>
 
-        {/* 4. FOOTER: SOURCE PLATFORM, COMPS & ANALYSIS DETAIL ACTION */}
-        <div className="pt-3.5 border-t border-rf-border flex items-center justify-between text-xs text-slate-400">
+        {/* 4. FOOTER: SIMILAR RENTALS BENCHMARK & ACTIONS */}
+        <div className="pt-3.5 border-t border-rf-border flex items-center justify-between text-xs text-slate-400 gap-2">
           <div className="flex items-center gap-2 truncate">
-            {listing.sourcePlatform && (
-              <span className="px-2 py-0.5 rounded-md bg-slate-900 text-slate-300 text-[11px] font-medium border border-rf-border">
-                {listing.sourcePlatform}
+            {listing.isPlaceholder && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-950/40 text-amber-300 text-[11px] font-semibold border border-amber-700/50 shrink-0"
+                title="Curated sample listing for prototype demonstration"
+              >
+                <Sparkles className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>Sample Demo</span>
               </span>
             )}
+
             <span className="text-slate-400 text-xs truncate">
               {listing.comparableCount != null ? (
                 <>
-                  <strong className="text-slate-200">{listing.comparableCount}</strong> comps
+                  Based on <strong className="text-slate-200">{listing.comparableCount}</strong> similar rentals
                 </>
               ) : (
-                'Unassessed'
+                'Market benchmark unassessed'
               )}
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onInspect && onInspect(listing)}
-            className="group/btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500/10 hover:bg-teal-500 text-teal-300 hover:text-slate-950 border border-teal-500/30 hover:border-teal-400 text-xs font-semibold transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
-          >
-            <span>Analysis Detail</span>
-            <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover/btn:translate-x-0.5" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onTestAffordability && isRentAvailable && (
+              <button
+                type="button"
+                onClick={() => onTestAffordability(listing)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-teal-300 border border-slate-700 hover:border-teal-400 text-xs font-semibold transition-all duration-150 active:scale-95"
+                title="Test affordability for this property"
+              >
+                <Scale className="w-3.5 h-3.5 text-teal-400" />
+                <span>Affordability</span>
+              </button>
+            )}
+
+            {onOpenAdvisor && isRentAvailable && (
+              <button
+                type="button"
+                onClick={() => onOpenAdvisor(listing)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-950/40 hover:bg-purple-900/60 text-purple-300 border border-purple-800/60 hover:border-purple-600 text-xs font-semibold transition-all duration-150 active:scale-95"
+                title="Run AI Financial Advisor & Stress Test"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                <span className="hidden sm:inline">AI Advisor</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onInspect && onInspect(listing)}
+              className="group/btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500/10 hover:bg-teal-500 text-teal-300 hover:text-slate-950 border border-teal-500/30 hover:border-teal-400 text-xs font-semibold transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+            >
+              <span>Detail</span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover/btn:translate-x-0.5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
     </article>

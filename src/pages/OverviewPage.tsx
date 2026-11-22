@@ -19,6 +19,8 @@ import {
   Check,
   X,
   AlertTriangle,
+  Sparkles,
+  Search,
 } from 'lucide-react';
 import { NavTab } from '../components/layout/Navbar';
 
@@ -35,12 +37,19 @@ interface OverviewPageProps {
   onToggleSave: (listing: RentalListing) => void;
   savedIds: string[];
   onNavigateTab: (tab: NavTab) => void;
+  onTestAffordability?: (listing: RentalListing) => void;
+  onOpenAdvisor?: (listing: RentalListing) => void;
+  onUseDemoData?: () => void;
+  isDemoMode?: boolean;
+  favoriteLocalities?: string[];
+  onToggleFavoriteLocality?: (locality: string) => void;
+  onRemoveFavoriteLocality?: (locality: string) => void;
 }
 
 const formatLocationDisplay = (locality?: string, city?: string | null): string => {
   const loc = locality?.trim() || '';
   const c = city?.trim() || '';
-  if (!loc) return c || 'Whitefield';
+  if (!loc) return c || '';
   if (!c || c.toLowerCase() === loc.toLowerCase()) return loc;
   return `${loc}, ${c}`;
 };
@@ -58,6 +67,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onToggleSave,
   savedIds,
   onNavigateTab,
+  onTestAffordability,
+  onOpenAdvisor,
+  onUseDemoData,
+  isDemoMode = false,
+  favoriteLocalities = [],
+  onToggleFavoriteLocality,
+  onRemoveFavoriteLocality,
 }) => {
   const searchSectionRef = useRef<HTMLDivElement>(null);
 
@@ -85,7 +101,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <HeroSection
         onAnalyzeClick={handleAnalyzeClick}
         onCompareMarketsClick={() => onNavigateTab('market-compare')}
+        onPlanBudgetClick={() => onNavigateTab('budget')}
         onExploreExampleClick={handleExploreExampleClick}
+        onViewDemoData={onUseDemoData}
         baseline={baseline}
       />
 
@@ -99,15 +117,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </h2>
           </div>
           <span className="text-xs text-slate-400">
-            Target Locality: <strong className="text-slate-200">{baseline.locality}</strong>
+            Target Locality: <strong className="text-slate-200">{baseline.locality || 'None selected'}</strong>
           </span>
         </div>
 
         <SearchPanel
           onSearch={onSearch}
           isSearching={isSearching}
+          onUseDemoData={onUseDemoData}
+          favoriteLocalities={favoriteLocalities}
+          onToggleFavoriteLocality={onToggleFavoriteLocality}
+          onRemoveFavoriteLocality={onRemoveFavoriteLocality}
           initialParams={{
-            location: formatLocationDisplay(baseline.locality, baseline.city),
+            location: baseline.locality ? formatLocationDisplay(baseline.locality, baseline.city) : '',
             bhk: baseline.bhk ? String(baseline.bhk) : 'all',
           }}
         />
@@ -116,13 +138,53 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       {/* Loading Pipeline State when live query is in-flight */}
       {isSearching && (
         <LoadingPipeline
-          location={baseline.locality}
+          location={baseline.locality || 'Target Locality'}
           isSimulated={false}
         />
       )}
 
-      {/* Data Transparency Banner */}
-      <PipelineBanner isPrototype={baseline.isPrototypeBaseline} />
+      {/* First-Time Welcome Discovery when no search has run and not in demo mode */}
+      {!isSearching && !isDemoMode && listings.length === 0 && !baseline.locality ? (
+        <section className="mb-14" aria-labelledby="welcome-discovery-heading">
+          <div className="p-8 sm:p-10 rounded-2xl bg-rf-surface border border-rf-border shadow-panel text-center max-w-3xl mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-teal-950/80 border border-teal-800/80 flex items-center justify-center mx-auto mb-4 text-teal-400">
+              <Sparkles className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <h3 id="welcome-discovery-heading" className="text-xl font-bold text-white mb-2 tracking-tight">
+              Welcome to RentFair Market Intelligence
+            </h3>
+            <p className="text-sm text-slate-300 max-w-xl mx-auto mb-6 leading-relaxed">
+              RentFair benchmarks property rents against neighborhood median rates and Tukey IQR typical corridors. Search any locality above or explore our verified Bangalore demo dataset.
+            </p>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5">
+              {onUseDemoData && (
+                <button
+                  type="button"
+                  onClick={onUseDemoData}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-teal-400 hover:bg-teal-300 active:bg-teal-500 text-slate-950 font-bold text-sm transition-all shadow-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+                >
+                  <Sparkles className="w-4 h-4 text-slate-950" aria-hidden="true" />
+                  <span>Explore Demo Dataset (Bangalore)</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const input = document.getElementById('search-location-input');
+                  input?.focus();
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 font-medium text-sm border border-slate-700/80 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+              >
+                <Search className="w-4 h-4 text-teal-400" aria-hidden="true" />
+                <span>Search Your Locality</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Data Transparency Banner */}
+          <PipelineBanner isPrototype={baseline.isPrototypeBaseline} />
 
       {/* Dashboard Statistical Baseline */}
       <section className="mb-12" aria-labelledby="baseline-heading">
@@ -387,11 +449,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <RentalCard
                 key={item.id}
                 listing={item}
+                baselineMedianRent={baseline.medianRent}
                 onInspect={onInspect}
                 onToggleCompare={onToggleCompare}
                 isCompared={comparedIds.includes(item.id)}
                 onToggleSave={onToggleSave}
                 isSaved={savedIds.includes(item.id)}
+                onTestAffordability={onTestAffordability}
+                onOpenAdvisor={onOpenAdvisor}
               />
             ))}
           </div>
@@ -400,11 +465,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             title="— No live search results found"
             reason={`Our search engine did not find active listings in "${baseline.locality}" matching the current filter parameters.`}
             suggestion="Try selecting 'All BHK', increasing the rent ceiling, or searching an adjacent area like Whitefield, HSR Layout, or Koramangala."
-            onReset={handleExploreExampleClick}
-            resetLabel="Load Whitefield Example"
+            onReset={onUseDemoData || handleExploreExampleClick}
+            resetLabel="Explore Demo Dataset"
+            onSecondaryAction={handleExploreExampleClick}
+            secondaryActionLabel="Load Whitefield Example"
           />
         ) : null}
       </section>
+      </>
+      )}
 
       {/* Inspection Modal */}
       <ListingModal
@@ -415,6 +484,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         isCompared={selectedListing ? comparedIds.includes(selectedListing.id) : false}
         onToggleSave={onToggleSave}
         isSaved={selectedListing ? savedIds.includes(selectedListing.id) : false}
+        onTestAffordability={onTestAffordability}
+        onOpenAdvisor={onOpenAdvisor}
       />
     </div>
   );

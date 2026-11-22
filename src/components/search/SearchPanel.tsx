@@ -11,20 +11,30 @@ import {
   RotateCcw,
   Loader2,
   ChevronDown,
+  Star,
+  X,
 } from 'lucide-react';
 
 interface SearchPanelProps {
   onSearch: (params: SearchFilterParams) => void;
   initialParams?: Partial<SearchFilterParams>;
   isSearching?: boolean;
+  onUseDemoData?: () => void;
+  favoriteLocalities?: string[];
+  onToggleFavoriteLocality?: (locality: string) => void;
+  onRemoveFavoriteLocality?: (locality: string) => void;
 }
 
 export const SearchPanel: React.FC<SearchPanelProps> = ({
   onSearch,
   initialParams,
   isSearching = false,
+  onUseDemoData,
+  favoriteLocalities = [],
+  onToggleFavoriteLocality,
+  onRemoveFavoriteLocality,
 }) => {
-  const [location, setLocation] = useState(initialParams?.location || 'Whitefield, Bangalore');
+  const [location, setLocation] = useState(initialParams?.location || '');
   const [bhk, setBhk] = useState<string>(initialParams?.bhk || '2');
   const [propertyType, setPropertyType] = useState<string>(initialParams?.propertyType || 'all');
   const [maxRent, setMaxRent] = useState<number>(initialParams?.maxRent || 75000);
@@ -68,7 +78,7 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
   };
 
   const handleReset = () => {
-    setLocation('Whitefield, Bangalore');
+    setLocation('');
     setBhk('all');
     setPropertyType('all');
     setMaxRent(80000);
@@ -76,7 +86,7 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
     setMaxArea(undefined);
     setFurnishing('all');
     onSearch({
-      location: 'Whitefield, Bangalore',
+      location: '',
       bhk: 'all',
       propertyType: 'all',
       maxRent: 80000,
@@ -85,20 +95,6 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
     });
   };
 
-  const handleApplyPreset = (loc: string, presetBhk: string) => {
-    setLocation(loc);
-    setBhk(presetBhk);
-    onSearch({
-      location: loc,
-      bhk: presetBhk,
-      propertyType,
-      maxRent,
-      minArea,
-      maxArea,
-      furnishing,
-      sortBy: 'fairness',
-    });
-  };
 
   return (
     <div className="rounded-2xl bg-rf-surface border border-rf-border shadow-panel p-5 sm:p-6 lg:p-7 relative transition-all">
@@ -123,10 +119,47 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="e.g. Whitefield, Bangalore"
-                className="w-full rounded-xl bg-slate-950 border border-slate-700/80 pl-10 pr-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500/50 focus:border-teal-400 font-sans transition-all"
+                placeholder="Enter locality (e.g. HSR Layout, Whitefield, Bandra)"
+                className="w-full rounded-xl bg-slate-950 border border-slate-700/80 pl-10 pr-11 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500/50 focus:border-teal-400 font-sans transition-all"
                 required
               />
+              {onToggleFavoriteLocality && location.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFavoriteLocality(location)}
+                  title={
+                    favoriteLocalities?.some(
+                      (f) => f.trim().toLowerCase() === location.trim().toLowerCase()
+                    )
+                      ? `Remove ${location.trim()} from favourite localities`
+                      : `Save ${location.trim()} to favourite localities`
+                  }
+                  className={`absolute inset-y-0 right-0 pr-3 flex items-center transition-colors ${
+                    favoriteLocalities?.some(
+                      (f) => f.trim().toLowerCase() === location.trim().toLowerCase()
+                    )
+                      ? 'text-amber-400 hover:text-amber-300'
+                      : 'text-slate-500 hover:text-amber-400'
+                  }`}
+                  aria-label={
+                    favoriteLocalities?.some(
+                      (f) => f.trim().toLowerCase() === location.trim().toLowerCase()
+                    )
+                      ? `Remove ${location.trim()} from favourite localities`
+                      : `Save ${location.trim()} to favourite localities`
+                  }
+                >
+                  <Star
+                    className={`w-4 h-4 ${
+                      favoriteLocalities?.some(
+                        (f) => f.trim().toLowerCase() === location.trim().toLowerCase()
+                      )
+                        ? 'fill-current'
+                        : ''
+                    }`}
+                  />
+                </button>
+              )}
             </div>
           </div>
 
@@ -296,33 +329,70 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
 
         {/* Footer controls: quick query presets and advanced toggle */}
         <div className="mt-5 pt-3.5 border-t border-rf-border flex flex-wrap items-center justify-between gap-3 text-xs">
-          {/* Quick Preset Queries */}
+          {/* Favourite Localities Quick Searches */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-rf-text-muted flex items-center gap-1 font-medium">
-              <Sparkles className="w-3 h-3 text-rf-teal" aria-hidden="true" />
-              Quick Searches:
+            <span className="text-rf-text-muted flex items-center gap-1 font-medium text-xs">
+              <Star className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span>Favourites:</span>
             </span>
-            <button
-              type="button"
-              onClick={() => handleApplyPreset('Whitefield, Bangalore', '1')}
-              className="px-2.5 py-1 rounded-lg bg-rf-surface-elevated hover:bg-rf-surface text-rf-text-secondary border border-rf-border transition-colors font-sans text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-teal"
-            >
-              Whitefield 1 BHK
-            </button>
-            <button
-              type="button"
-              onClick={() => handleApplyPreset('Whitefield, Bangalore', '2')}
-              className="px-2.5 py-1 rounded-lg bg-rf-surface-elevated hover:bg-rf-surface text-rf-text-secondary border border-rf-border transition-colors font-sans text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-teal"
-            >
-              Whitefield 2 BHK
-            </button>
-            <button
-              type="button"
-              onClick={() => handleApplyPreset('HSR Layout, Bangalore', '2')}
-              className="px-2.5 py-1 rounded-lg bg-rf-surface-elevated hover:bg-rf-surface text-rf-text-secondary border border-rf-border transition-colors font-sans text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-teal"
-            >
-              HSR Layout 2 BHK
-            </button>
+            {favoriteLocalities && favoriteLocalities.length > 0 ? (
+              favoriteLocalities.map((fav) => (
+                <div
+                  key={fav}
+                  className="inline-flex items-center rounded-lg bg-rf-surface-elevated border border-rf-border text-rf-text-secondary text-xs transition-colors hover:border-teal-500/40"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocation(fav);
+                      onSearch({
+                        location: fav,
+                        bhk,
+                        propertyType,
+                        maxRent,
+                        minArea,
+                        maxArea,
+                        furnishing,
+                        sortBy: initialParams?.sortBy || 'fairness',
+                      });
+                    }}
+                    className="px-2.5 py-1 hover:text-white font-sans text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rf-teal"
+                    title={`Search rentals in ${fav}`}
+                  >
+                    {fav}
+                  </button>
+                  {onRemoveFavoriteLocality && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveFavoriteLocality(fav);
+                      }}
+                      className="pr-1.5 pl-0.5 text-slate-500 hover:text-rose-400 transition-colors"
+                      title={`Remove ${fav} from favourites`}
+                      aria-label={`Remove ${fav} from favourites`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))
+            ) : (
+              <span className="text-[11px] text-slate-500 italic">
+                Star frequently searched localities to quick-search them anytime.
+              </span>
+            )}
+
+            {onUseDemoData && (
+              <button
+                type="button"
+                onClick={onUseDemoData}
+                className="px-2.5 py-1 rounded-lg bg-amber-950/50 hover:bg-amber-900/70 text-amber-300 border border-amber-700/60 transition-colors font-sans text-xs flex items-center gap-1 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ml-1"
+              >
+                <Sparkles className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                <span>Explore Demo Dataset</span>
+              </button>
+            )}
           </div>
 
           {/* Action Links */}

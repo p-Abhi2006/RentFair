@@ -16,6 +16,7 @@ import {
   X,
   AlertTriangle,
   ChevronDown,
+  Sparkles,
 } from 'lucide-react';
 import { formatCurrency, formatPricePerSqft, isValidRent } from '../utils/formatters';
 
@@ -33,6 +34,14 @@ interface ExploreRentalsPageProps {
   savedIds: string[];
   onNavigateTab: (tab: NavTab) => void;
   currentParams: SearchFilterParams;
+  onTestAffordability?: (listing: RentalListing) => void;
+  onOpenAdvisor?: (listing: RentalListing) => void;
+  onUseDemoData?: () => void;
+  onSwitchToLive?: () => void;
+  isDemoMode?: boolean;
+  favoriteLocalities?: string[];
+  onToggleFavoriteLocality?: (locality: string) => void;
+  onRemoveFavoriteLocality?: (locality: string) => void;
 }
 
 export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
@@ -49,6 +58,14 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
   savedIds,
   onNavigateTab,
   currentParams,
+  onTestAffordability,
+  onOpenAdvisor,
+  onUseDemoData,
+  onSwitchToLive,
+  isDemoMode = false,
+  favoriteLocalities = [],
+  onToggleFavoriteLocality,
+  onRemoveFavoriteLocality,
 }) => {
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SearchFilterParams['sortBy']>(currentParams.sortBy || 'fairness');
@@ -72,15 +89,21 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
              item.fairnessCategory === 'HIGHLY_COMPETITIVE';
     }
     if (activeCategoryFilter === 'ABOVE_TYPICAL') {
-      return item.fairnessCategory === 'ABOVE_TYPICAL' || 
-             item.fairnessCategory === 'SLIGHTLY_HIGH' || 
-             item.fairnessCategory === 'OVERPRICED';
+      return item.fairnessCategory === 'ABOVE_TYPICAL' ||
+             item.fairnessCategory === 'SIGNIFICANTLY_ABOVE_TYPICAL' ||
+             item.fairnessCategory === 'SLIGHTLY_HIGH' ||
+             item.fairnessCategory === 'OVERPRICED' ||
+             item.fairnessCategory === 'EXTREME_OUTLIER';
     }
     if (activeCategoryFilter === 'OUTLIER') {
       return item.isStatisticalOutlier === true || 
              item.fairnessCategory === 'SIGNIFICANTLY_ABOVE_TYPICAL' || 
              item.fairnessCategory === 'SIGNIFICANTLY_BELOW_TYPICAL' || 
-             item.fairnessCategory === 'EXTREME_OUTLIER';
+             item.fairnessCategory === 'EXTREME_OUTLIER' ||
+             item.fairnessCategory === 'OVERPRICED';
+    }
+    if (activeCategoryFilter === 'UNASSESSED') {
+      return !item.fairnessScore || item.fairnessCategory == null || !isValidRent(item.rentAmount);
     }
     return true;
   });
@@ -104,6 +127,24 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
+          {isDemoMode && (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-800/60 text-xs text-amber-300 font-semibold font-sans">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>Demo Dataset Active</span>
+              </span>
+              {onSwitchToLive && (
+                <button
+                  type="button"
+                  onClick={onSwitchToLive}
+                  className="px-3 py-1.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 font-bold text-xs transition shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 flex items-center gap-1"
+                >
+                  <span>Switch to Live Search</span>
+                  <span aria-hidden="true">⇄</span>
+                </button>
+              )}
+            </div>
+          )}
           <PipelineBanner isPrototype={baseline.isPrototypeBaseline} compact />
         </div>
       </div>
@@ -114,6 +155,10 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
           onSearch={onSearch}
           initialParams={currentParams}
           isSearching={isSearching}
+          onUseDemoData={onUseDemoData}
+          favoriteLocalities={favoriteLocalities}
+          onToggleFavoriteLocality={onToggleFavoriteLocality}
+          onRemoveFavoriteLocality={onRemoveFavoriteLocality}
         />
       </div>
 
@@ -184,6 +229,17 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
               >
                 Outliers
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveCategoryFilter('UNASSESSED')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${
+                  activeCategoryFilter === 'UNASSESSED'
+                    ? 'bg-slate-800 text-slate-200 border border-slate-600 font-semibold shadow-sm'
+                    : 'text-rf-text-muted hover:text-slate-300 hover:bg-rf-surface-elevated/50'
+                }`}
+              >
+                Unassessed
+              </button>
             </div>
 
             {/* Sort dropdown selector */}
@@ -236,12 +292,12 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
             listings.length === 0 ? (
               <EmptyState
                 title="No relevant rental listings found"
-                reason={`Live search results were returned for "${currentParams.location || 'this locality'}", but none met RentFair's rental-property relevance criteria.`}
-                suggestion="Try searching for a specific locality with bedroom configuration (e.g. '2 BHK flat for rent in Whitefield')."
+                reason={currentParams.location ? `Live search results were returned for "${currentParams.location}", but none met RentFair's rental-property relevance criteria.` : 'No rental locality has been searched yet.'}
+                suggestion="Enter a locality to search live rentals, or explore our verified sample Bangalore demo dataset."
                 onReset={() => onNavigateTab('overview')}
-                resetLabel="Start New Search"
-                onSecondaryAction={() => onNavigateTab('overview')}
-                secondaryActionLabel="New Search Query"
+                resetLabel="Search Locality"
+                onSecondaryAction={onUseDemoData}
+                secondaryActionLabel="Explore Demo Dataset"
               />
             ) : (
               <EmptyState
@@ -260,11 +316,14 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
                 <RentalCard
                   key={item.id}
                   listing={item}
+                  baselineMedianRent={baseline?.medianRent}
                   onInspect={onInspect}
                   onToggleCompare={onToggleCompare}
                   isCompared={comparedIds.includes(item.id)}
                   onToggleSave={onToggleSave}
                   isSaved={savedIds.includes(item.id)}
+                  onTestAffordability={onTestAffordability}
+                  onOpenAdvisor={onOpenAdvisor}
                 />
               ))}
             </div>
@@ -394,6 +453,8 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
         isCompared={selectedListing ? comparedIds.includes(selectedListing.id) : false}
         onToggleSave={onToggleSave}
         isSaved={selectedListing ? savedIds.includes(selectedListing.id) : false}
+        onTestAffordability={onTestAffordability}
+        onOpenAdvisor={onOpenAdvisor}
       />
     </div>
   );

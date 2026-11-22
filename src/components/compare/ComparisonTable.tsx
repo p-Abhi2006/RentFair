@@ -104,13 +104,13 @@ export const ComparisonTable: React.FC<ComparisonTableProps> = ({
           </thead>
 
           <tbody className="divide-y divide-slate-800/60 font-mono">
-            {/* Monthly Asking Rent */}
+            {/* Monthly Advertised Rent */}
             <tr className="hover:bg-slate-850/40 transition-colors group">
               <th
                 scope="row"
                 className="p-4 text-slate-300 font-sans font-medium w-44 min-w-[176px] sticky left-0 z-10 bg-rf-surface/95 shadow-[4px_0_8px_-3px_rgba(0,0,0,0.5)] border-r border-rf-border whitespace-nowrap group-hover:bg-slate-850"
               >
-                Asking Rent
+                Advertised Rent
               </th>
               <td className="p-4 bg-teal-950/20 border-r border-teal-900/30 text-teal-300 font-bold tabular-nums whitespace-nowrap">
                 {formatCurrency(baseline.medianRent)} <span className="text-[10px] text-teal-500 font-sans">(median)</span>
@@ -134,15 +134,15 @@ export const ComparisonTable: React.FC<ComparisonTableProps> = ({
                         {diff > 0 ? (
                           <>
                             <TrendingUp className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span className="tabular-nums">+{formatCurrency(diff)} above median</span>
+                            <span className="tabular-nums">+{formatCurrency(diff)} above locality baseline</span>
                           </>
                         ) : diff < 0 ? (
                           <>
                             <TrendingDown className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            <span className="tabular-nums">-{formatCurrency(Math.abs(diff))} below median</span>
+                            <span className="tabular-nums">-{formatCurrency(Math.abs(diff))} below locality baseline</span>
                           </>
                         ) : (
-                          <span>At exact median baseline</span>
+                          <span>At exact locality baseline</span>
                         )}
                       </div>
                     )}
@@ -151,13 +151,13 @@ export const ComparisonTable: React.FC<ComparisonTableProps> = ({
               })}
             </tr>
 
-            {/* Fairness Score & Category */}
+            {/* Market Price Alignment */}
             <tr className="hover:bg-slate-850/40 transition-colors group">
               <th
                 scope="row"
                 className="p-4 text-slate-300 font-sans font-medium w-44 min-w-[176px] sticky left-0 z-10 bg-rf-surface/95 shadow-[4px_0_8px_-3px_rgba(0,0,0,0.5)] border-r border-rf-border whitespace-nowrap group-hover:bg-slate-850"
               >
-                Fairness Verdict
+                Market Price Alignment
               </th>
               <td className="p-4 bg-teal-950/20 border-r border-teal-900/30 text-teal-400 font-sans whitespace-nowrap">
                 Locality Benchmark Baseline
@@ -281,17 +281,18 @@ export const ComparisonTable: React.FC<ComparisonTableProps> = ({
               </td>
               {listings.map((item) => (
                 <td key={item.id} className="p-4 border-r border-slate-800/80 text-slate-300 whitespace-nowrap">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <span>{item.sourcePlatform || 'Search Portal'}</span>
                     {item.sourceUrl && (
                       <a
                         href={item.sourceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-teal-400 hover:text-teal-300 transition-colors"
-                        title="View original listing"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-teal-300 hover:text-teal-200 border border-teal-500/30 text-[11px] font-semibold transition-colors"
+                        title="View original listing (opens in new tab)"
                       >
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        <span>Listing</span>
+                        <ExternalLink className="w-3 h-3 text-teal-400" aria-hidden="true" />
                       </a>
                     )}
                   </div>
@@ -327,3 +328,5 @@ export const ComparisonTable: React.FC<ComparisonTableProps> = ({
     </div>
   );
 };
+
+export default ComparisonTable;
