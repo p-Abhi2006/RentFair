@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Navbar, NavTab } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { OverviewPage } from './pages/OverviewPage';
+import { HousingBudgetPage } from './pages/HousingBudgetPage';
+import { RentalAffordabilityPage } from './pages/RentalAffordabilityPage';
+import { AiAdvisorPage } from './pages/AiAdvisorPage';
 import { ExploreRentalsPage } from './pages/ExploreRentalsPage';
 import { ComparePage } from './pages/ComparePage';
 import { MarketComparePage } from './pages/MarketComparePage';
@@ -14,13 +17,13 @@ import { RentalListing, MarketBaseline, SearchFilterParams } from './types/renta
 import { MOCK_RENTAL_LISTINGS, MOCK_WHITEFIELD_BASELINE } from './data/mockRentalData';
 import { Check, X, AlertTriangle, Info, Sparkles } from 'lucide-react';
 
-const createEmptyBaseline = (location: string = 'Whitefield', bhk?: string | number | null): MarketBaseline => {
-  const parts = location.split(',');
-  const cleanLocality = parts[0]?.trim() || 'Whitefield';
+const createEmptyBaseline = (location: string = '', bhk?: string | number | null): MarketBaseline => {
+  const parts = location ? location.split(',') : [];
+  const cleanLocality = parts[0]?.trim() || '';
   const cleanCity = parts.length > 1 && parts[parts.length - 1].trim().toLowerCase() !== cleanLocality.toLowerCase()
     ? parts[parts.length - 1].trim()
     : '';
-  const numericBhk = bhk && bhk !== 'all' && !isNaN(Number(bhk)) ? Number(bhk) : 2;
+  const numericBhk = bhk && bhk !== 'all' && !isNaN(Number(bhk)) ? Number(bhk) : 0;
 
   return {
     locality: cleanLocality,
@@ -41,7 +44,7 @@ export const App: React.FC = () => {
   const getTabFromHash = (): NavTab => {
     if (typeof window === 'undefined') return 'overview';
     const clean = window.location.hash.replace(/^#\/?/, '') as NavTab;
-    const validTabs: NavTab[] = ['overview', 'explore', 'compare', 'market-compare', 'saved', 'insights', 'about'];
+    const validTabs: NavTab[] = ['overview', 'budget', 'affordability', 'advisor', 'explore', 'compare', 'market-compare', 'saved', 'insights', 'about'];
     return validTabs.includes(clean) ? clean : 'overview';
   };
 
@@ -63,8 +66,8 @@ export const App: React.FC = () => {
   };
 
   const [listings, setListings] = useState<RentalListing[]>([]);
-  const [baseline, setBaseline] = useState<MarketBaseline>(createEmptyBaseline('Whitefield, Bangalore', 2));
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [baseline, setBaseline] = useState<MarketBaseline>(createEmptyBaseline('', null));
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
 
@@ -74,8 +77,8 @@ export const App: React.FC = () => {
 
   // Search parameters
   const [searchParams, setSearchParams] = useState<SearchFilterParams>({
-    location: 'Whitefield, Bangalore',
-    bhk: '2',
+    location: '',
+    bhk: 'all',
     propertyType: 'all',
     maxRent: 80000,
     furnishing: 'all',
@@ -97,8 +100,83 @@ export const App: React.FC = () => {
 
   const savedIds = savedListings.map((s) => s.id);
 
+  // Favourite Localities (persisted in localStorage with zero default prepopulation)
+  const FAVORITES_STORAGE_KEY = 'rentfair_favorite_localities';
+
+  const normalizeLocality = (loc: string): string => loc.trim().toLowerCase();
+
+  const loadStoredFavorites = (): string[] => {
+    try {
+      const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
+      if (!raw) return []; // First-time users start with an empty favourites list
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const seen = new Set<string>();
+      const cleaned: string[] = [];
+      for (const item of parsed) {
+        if (typeof item === 'string' && item.trim().length > 0) {
+          const norm = normalizeLocality(item);
+          if (!seen.has(norm)) {
+            seen.add(norm);
+            cleaned.push(item.trim());
+          }
+        }
+      }
+      return cleaned;
+    } catch {
+      return [];
+    }
+  };
+
+  const [favoriteLocalities, setFavoriteLocalities] = useState<string[]>(loadStoredFavorites);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favoriteLocalities));
+    } catch {
+      // ignore
+    }
+  }, [favoriteLocalities]);
+
+  const handleToggleFavoriteLocality = (locality: string) => {
+    const trimmed = locality.trim();
+    if (!trimmed) return;
+    const norm = normalizeLocality(trimmed);
+    const exists = favoriteLocalities.some((fav) => normalizeLocality(fav) === norm);
+    if (exists) {
+      setFavoriteLocalities((prev) => prev.filter((fav) => normalizeLocality(fav) !== norm));
+      showToast(`Removed "${trimmed}" from favourite localities`, 'info');
+    } else {
+      setFavoriteLocalities((prev) => [trimmed, ...prev]);
+      showToast(`Saved "${trimmed}" to favourite localities`, 'success');
+    }
+  };
+
+  const handleRemoveFavoriteLocality = (locality: string) => {
+    const norm = normalizeLocality(locality);
+    setFavoriteLocalities((prev) => prev.filter((fav) => normalizeLocality(fav) !== norm));
+    showToast(`Removed "${locality.trim()}" from favourite localities`, 'info');
+  };
+
   // Selected listing for inspection modal
   const [selectedListing, setSelectedListing] = useState<RentalListing | null>(null);
+
+  // Listing piped into Rental Affordability Analyzer
+  const [affordabilityListing, setAffordabilityListing] = useState<RentalListing | null>(null);
+
+  // Listing piped into AI Financial Advisor & Stress Test
+  const [advisorListing, setAdvisorListing] = useState<RentalListing | null>(null);
+
+  const handleTestAffordability = (listing: RentalListing) => {
+    setAffordabilityListing(listing);
+    handleSelectTab('affordability');
+  };
+
+  const handleOpenAdvisor = (listing: RentalListing) => {
+    setAdvisorListing(listing);
+    handleSelectTab('advisor');
+    showToast(`Loaded "${listing.title}" into AI Financial Advisor`, 'info');
+  };
 
   // Toast feedback state
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'warning' | 'info'; message: string } | null>(null);
@@ -122,6 +200,12 @@ export const App: React.FC = () => {
 
   // Load search data with race condition protection
   const loadData = async (params: Partial<SearchFilterParams> = {}) => {
+    const targetLocation = (params.location !== undefined ? params.location : searchParams.location).trim();
+    if (!targetLocation) {
+      showToast('Please enter a locality to analyze', 'info');
+      return;
+    }
+
     // 1. Abort previous in-flight search
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -132,7 +216,6 @@ export const App: React.FC = () => {
     const currentSeq = ++searchSeqRef.current;
 
     // 2. Clear stale baseline
-    const targetLocation = params.location || 'Whitefield, Bangalore';
     const targetBhk = params.bhk && params.bhk !== 'all' && !isNaN(Number(params.bhk))
       ? Number(params.bhk)
       : null;
@@ -143,7 +226,11 @@ export const App: React.FC = () => {
 
     try {
       // Execute live search via Spring Boot backend
-      const fetchedListings = await rentalService.searchListings(params, {
+      const fetchedListings = await rentalService.searchListings({
+        ...searchParams,
+        ...params,
+        location: targetLocation,
+      }, {
         signal: abortController.signal,
       });
 
@@ -179,12 +266,11 @@ export const App: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    loadData(searchParams);
-  }, []);
+  // Note: No automatic forced search on mount! Users land cleanly on the homepage.
 
   // Handlers
   const handleSearch = (newParams: SearchFilterParams) => {
+    setIsDemoMode(false);
     setSearchParams(newParams);
     loadData(newParams);
   };
@@ -193,15 +279,31 @@ export const App: React.FC = () => {
     setIsDemoMode(true);
     setListings(MOCK_RENTAL_LISTINGS);
     setBaseline(MOCK_WHITEFIELD_BASELINE);
+    setSearchParams({
+      location: 'Whitefield, Bangalore',
+      bhk: '2',
+      propertyType: 'all',
+      maxRent: 80000,
+      furnishing: 'all',
+      sortBy: 'fairness',
+    });
     setError(null);
-    showToast('Loaded Verified Bangalore Prototype Dataset', 'info');
+    setIsLoading(false);
+    showToast('Loaded Verified Bangalore Prototype Dataset (Demo Mode)', 'info');
+  };
+
+  const handleSwitchToLive = () => {
+    setIsDemoMode(false);
+    setListings([]);
+    setBaseline(createEmptyBaseline('', null));
+    setSearchParams((prev) => ({ ...prev, location: '' }));
+    setError(null);
+    showToast('Switched to Live Search. Enter your locality above.', 'info');
   };
 
   const handleToggleDemoMode = () => {
     if (isDemoMode) {
-      setIsDemoMode(false);
-      showToast('Connecting to live SerpApi engine...', 'info');
-      loadData(searchParams);
+      handleSwitchToLive();
     } else {
       handleUseDemoData();
     }
@@ -266,18 +368,19 @@ export const App: React.FC = () => {
 
       {/* Demo Mode Top Notification Pill if in demo mode */}
       {isDemoMode && (
-        <div className="bg-amber-950/70 border-b border-amber-800/60 px-4 py-2 text-xs text-amber-200 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 max-w-5xl mx-auto w-full">
+        <div className="bg-amber-950/80 border-b border-amber-700/70 px-4 py-2.5 text-xs text-amber-200 flex items-center justify-between gap-3 shadow-md sticky top-16 z-30 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 max-w-7xl mx-auto w-full">
             <Sparkles className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-            <span>
-              <strong>Demo Prototype Dataset Active:</strong> Exploring verified rental listings & baseline for Bangalore.
-            </span>
+            <div className="flex-1">
+              <strong className="text-amber-100 font-semibold">Demo Prototype Dataset Active:</strong>{' '}
+              <span>Exploring 6 sample rental listings & baseline for Bangalore. Sample properties are labeled.</span>
+            </div>
             <button
               type="button"
               onClick={handleToggleDemoMode}
-              className="ml-auto underline text-amber-300 hover:text-white font-medium"
+              className="px-3 py-1 rounded-lg bg-amber-900/60 hover:bg-amber-850 text-amber-100 hover:text-white border border-amber-600/60 font-semibold transition-all shrink-0"
             >
-              Switch to Live Search
+              Switch to Live Search ⇄
             </button>
           </div>
         </div>
@@ -336,8 +439,42 @@ export const App: React.FC = () => {
               onToggleSave={handleToggleSave}
               savedIds={savedIds}
               onNavigateTab={handleSelectTab}
+              onTestAffordability={handleTestAffordability}
+              onOpenAdvisor={handleOpenAdvisor}
+              onUseDemoData={handleUseDemoData}
+              isDemoMode={isDemoMode}
+              favoriteLocalities={favoriteLocalities}
+              onToggleFavoriteLocality={handleToggleFavoriteLocality}
+              onRemoveFavoriteLocality={handleRemoveFavoriteLocality}
             />
           )
+        )}
+
+        {currentTab === 'budget' && (
+          <HousingBudgetPage
+            onNavigateTab={handleSelectTab}
+            onApplyBudgetToSearch={(maxRent) => {
+              setSearchParams((prev) => ({ ...prev, maxRent }));
+              loadData({ ...searchParams, maxRent });
+              showToast(`Rental search filtered to maximum budget of ₹${maxRent.toLocaleString('en-IN')}/mo`, 'success');
+            }}
+          />
+        )}
+
+        {currentTab === 'affordability' && (
+          <RentalAffordabilityPage
+            onNavigateTab={handleSelectTab}
+            pipedListing={affordabilityListing}
+            onClearPipedListing={() => setAffordabilityListing(null)}
+          />
+        )}
+
+        {currentTab === 'advisor' && (
+          <AiAdvisorPage
+            onNavigateTab={handleSelectTab}
+            pipedListing={advisorListing}
+            onClearPipedListing={() => setAdvisorListing(null)}
+          />
         )}
 
         {currentTab === 'explore' && (
@@ -364,6 +501,14 @@ export const App: React.FC = () => {
               savedIds={savedIds}
               onNavigateTab={handleSelectTab}
               currentParams={searchParams}
+              onTestAffordability={handleTestAffordability}
+              onOpenAdvisor={handleOpenAdvisor}
+              onUseDemoData={handleUseDemoData}
+              onSwitchToLive={handleSwitchToLive}
+              isDemoMode={isDemoMode}
+              favoriteLocalities={favoriteLocalities}
+              onToggleFavoriteLocality={handleToggleFavoriteLocality}
+              onRemoveFavoriteLocality={handleRemoveFavoriteLocality}
             />
           )
         )}
@@ -371,8 +516,8 @@ export const App: React.FC = () => {
         {currentTab === 'compare' && (
           <ComparePage
             compareListings={compareListings}
-            allListings={listings.length > 0 ? listings : MOCK_RENTAL_LISTINGS}
-            baseline={baseline.sampleSize > 0 ? baseline : MOCK_WHITEFIELD_BASELINE}
+            allListings={listings}
+            baseline={baseline}
             onRemoveFromCompare={handleRemoveFromCompare}
             onAddToCompare={handleToggleCompare}
             onClearCompare={handleClearCompare}
@@ -390,8 +535,8 @@ export const App: React.FC = () => {
         {currentTab === 'saved' && (
           <SavedPage
             savedListings={savedListings}
-            allListings={listings.length > 0 ? listings : MOCK_RENTAL_LISTINGS}
-            baseline={baseline.sampleSize > 0 ? baseline : MOCK_WHITEFIELD_BASELINE}
+            allListings={listings}
+            baseline={baseline}
             onToggleSave={handleToggleSave}
             onClearSaved={handleClearSaved}
             onInspect={(listing) => setSelectedListing(listing)}
@@ -405,8 +550,8 @@ export const App: React.FC = () => {
 
         {currentTab === 'insights' && (
           <InsightsPage
-            baseline={baseline.sampleSize > 0 ? baseline : MOCK_WHITEFIELD_BASELINE}
-            listings={listings.length > 0 ? listings : MOCK_RENTAL_LISTINGS}
+            baseline={baseline}
+            listings={listings}
           />
         )}
 

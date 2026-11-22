@@ -11,9 +11,11 @@ import {
   ChevronRight,
   GitCompare,
   Sparkles,
+  Wallet,
+  Calculator,
 } from 'lucide-react';
 
-export type NavTab = 'overview' | 'explore' | 'compare' | 'market-compare' | 'saved' | 'insights' | 'about';
+export type NavTab = 'overview' | 'budget' | 'affordability' | 'advisor' | 'explore' | 'compare' | 'market-compare' | 'saved' | 'insights' | 'about';
 
 interface NavbarProps {
   currentTab: NavTab;
@@ -36,6 +38,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const navItems = [
     { id: 'overview' as NavTab, label: 'Overview', icon: Layers },
+    { id: 'budget' as NavTab, label: 'Housing Budget', icon: Wallet },
+    { id: 'affordability' as NavTab, label: 'Affordability', icon: Calculator },
+    { id: 'advisor' as NavTab, label: 'AI Advisor', icon: Sparkles, badge: 'AI' },
     { id: 'explore' as NavTab, label: 'Explore Rentals', icon: Compass },
     { id: 'compare' as NavTab, label: 'Compare', icon: Scale, count: compareCount },
     { id: 'market-compare' as NavTab, label: 'Market Compare', icon: GitCompare },
@@ -119,6 +124,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-rf-teal' : 'text-rf-text-muted'}`} aria-hidden="true" />
                   <span>{item.label}</span>
 
+                  {item.badge && (
+                    <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-purple-900/60 text-purple-300 border border-purple-700/50">
+                      {item.badge}
+                    </span>
+                  )}
+
                   {item.count !== undefined && item.count > 0 && (
                     <span
                       className={`ml-0.5 text-[10px] font-mono px-1.5 py-0.2 rounded-full font-bold ${
@@ -141,19 +152,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onToggleDemoMode}
-                title={isDemoMode ? "Click to switch to live SerpApi engine" : "Click to switch to verified demo dataset"}
-                className={`hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-all cursor-pointer ${
+                title={isDemoMode ? "Click to switch to live SerpApi engine" : "Click to view verified demo dataset"}
+                className={`hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
                   isDemoMode
-                    ? 'bg-amber-950/40 border-amber-600/50 text-amber-300 hover:bg-amber-950/70'
+                    ? 'bg-amber-950/70 border-amber-600/70 text-amber-300 hover:bg-amber-950/90 shadow-sm'
                     : 'bg-rf-surface border-rf-border text-rf-text-secondary hover:border-rf-teal/50 hover:text-teal-300'
                 }`}
               >
-                {isDemoMode ? (
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                ) : (
-                  <span className="w-1.5 h-1.5 rounded-full bg-rf-teal animate-pulse" aria-hidden="true"></span>
-                )}
-                <span>{isDemoMode ? 'Demo Dataset' : 'Live SerpApi'}</span>
+                <Sparkles className={`w-3.5 h-3.5 ${isDemoMode ? 'text-amber-400' : 'text-teal-400'}`} aria-hidden="true" />
+                <span>{isDemoMode ? 'Demo Dataset Active' : 'View Demo Dataset'}</span>
                 <span className="text-[10px] text-rf-text-muted">⇄</span>
               </button>
             ) : (
@@ -205,6 +212,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {item.badge && (
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-900/60 text-purple-300 border border-purple-700/50">
+                      {item.badge}
+                    </span>
+                  )}
                   {item.count !== undefined && item.count > 0 && (
                     <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-teal-950 text-rf-teal-bright border border-teal-800">
                       {item.count}
