@@ -1,6 +1,6 @@
 import React from 'react';
 import { FairnessCategory } from '../../types/rental';
-import { getFairnessColorDetails, formatVariance } from '../../utils/formatters';
+import { getFairnessColorDetails, formatVariance, isValidFairnessScore } from '../../utils/formatters';
 
 interface FairnessScoreGaugeProps {
   score?: number | null;
@@ -19,10 +19,12 @@ export const FairnessScoreGauge: React.FC<FairnessScoreGaugeProps> = ({
   showLabel = true,
   showVariance = false,
 }) => {
-  const details = getFairnessColorDetails(category);
+  const hasScore = isValidFairnessScore(score);
+  const isAssessed = hasScore && category != null;
+  const details = getFairnessColorDetails(isAssessed ? category : null);
+  const hasVariance = variancePercentage != null && !isNaN(variancePercentage) && isFinite(variancePercentage);
   const variance = formatVariance(variancePercentage);
-  const hasScore = score != null && !isNaN(score);
-  const validScore = hasScore ? Math.min(Math.max(score, 0), 100) : 0;
+  const validScore = isAssessed ? Math.min(Math.max(Math.round(score), 0), 100) : null;
 
   // Gauge sizing parameters
   const dimensions = {
@@ -34,65 +36,26 @@ export const FairnessScoreGauge: React.FC<FairnessScoreGaugeProps> = ({
   const circumference = 2 * Math.PI * dimensions.radius;
   // Arc calculation: 75% arc gauge (from 135deg to 405deg, leaving a 90deg gap at bottom)
   const arcLength = circumference * 0.75;
-  const strokeDashoffset = hasScore
-    ? arcLength - (arcLength * validScore) / 100
+  // Progress calculation: preserves actual numerical score; for score 0 when assessed,
+  // maintains a subtle round accent cap at the gauge baseline so the category color is visible.
+  const strokeDashoffset = validScore != null
+    ? (validScore === 0
+        ? arcLength - 0.5 // Baseline accent cap at 0 without falsely representing progress
+        : arcLength - (arcLength * validScore) / 100)
     : arcLength;
 
-  // Semantic arc stroke color (amber for above typical, cyan for near typical, teal for below typical)
-  const getStrokeColor = () => {
-    if (!hasScore) return '#64748b'; // slate-500
-    if (validScore >= 70) return '#14b8a6'; // teal-500
-    if (validScore >= 50) return '#38bdf8'; // sky-400
-    return '#f59e0b'; // amber-500 (subtle amber accent, NOT error red)
-  };
-
-  // Smooth entrance counter animation (respecting prefers-reduced-motion)
-  const [displayScore, setDisplayScore] = React.useState<number>(() => {
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return validScore;
-    }
-    return 0;
-  });
-
-  React.useEffect(() => {
-    if (!hasScore) {
-      setDisplayScore(0);
-      return;
-    }
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setDisplayScore(validScore);
-      return;
-    }
-
-    let startTimestamp: number | null = null;
-    const duration = 650; // ms
-    let animationFrameId: number;
-
-    const step = (timestamp: number) => {
-      if (!startTimestamp) startTimestamp = timestamp;
-      const progress = Math.min((timestamp - startTimestamp) / duration, 1);
-      // Ease out cubic
-      const easeProgress = 1 - Math.pow(1 - progress, 3);
-      setDisplayScore(Math.round(easeProgress * validScore));
-      if (progress < 1) {
-        animationFrameId = requestAnimationFrame(step);
-      }
-    };
-
-    animationFrameId = requestAnimationFrame(step);
-    return () => {
-      if (animationFrameId) cancelAnimationFrame(animationFrameId);
-    };
-  }, [validScore, hasScore]);
+  // Arc color strictly derived from the authoritative backend category (never inferred from score alone)
+  const strokeColor = isAssessed ? details.strokeColor : '#64748b';
 
   return (
     <div
       className="inline-flex flex-col items-center justify-center text-center"
       role="meter"
-      aria-valuenow={hasScore ? validScore : undefined}
+      aria-valuenow={validScore != null ? validScore : undefined}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-label={`Fairness Score: ${hasScore ? `${validScore} out of 100` : 'Unassessed'}, ${details.label}`}
+      aria-label={`Market Price Alignment: ${validScore != null ? `${validScore} out of 100` : 'Unassessed'}, ${details.label}`}
+      title="Market Price Alignment: Shows how closely this property's rent matches typical rent for comparable properties. It does not measure property quality or listing authenticity."
     >
       <div className="relative inline-flex items-center justify-center">
         <svg
@@ -118,21 +81,21 @@ export const FairnessScoreGauge: React.FC<FairnessScoreGaugeProps> = ({
             cy={dimensions.width / 2}
             r={dimensions.radius}
             fill="none"
-            stroke={getStrokeColor()}
+            stroke={strokeColor}
             strokeWidth={dimensions.stroke}
             strokeDasharray={`${arcLength} ${circumference}`}
             strokeDashoffset={strokeDashoffset}
             strokeLinecap="round"
-            className="transition-all duration-700 ease-out"
+            className="transition-all duration-500 ease-out"
           />
         </svg>
 
         {/* Center score readout */}
         <div className="absolute inset-0 flex flex-col items-center justify-center pt-1 select-none pointer-events-none">
-          {hasScore ? (
+          {validScore != null ? (
             <div className="flex flex-col items-center leading-none">
-              <span className={`font-mono font-bold text-white tabular-nums ${dimensions.fontSize}`}>
-                {displayScore}
+              <span className={`font-mono font-bold ${isAssessed ? details.badgeText : 'text-slate-400'} tabular-nums ${dimensions.fontSize}`}>
+                {validScore}
               </span>
               <span className="text-[9px] font-mono text-slate-400 mt-0.5">/100</span>
             </div>
@@ -150,7 +113,7 @@ export const FairnessScoreGauge: React.FC<FairnessScoreGaugeProps> = ({
           >
             {details.shortLabel}
           </span>
-          {showVariance && variancePercentage != null && (
+          {showVariance && hasVariance && (
             <span className="text-[10px] font-mono text-slate-400 mt-0.5">
               {variance.text}
             </span>

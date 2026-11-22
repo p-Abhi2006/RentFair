@@ -20,6 +20,7 @@ public class RentalListingDto {
     private Integer fairnessScore;
     private String fairnessCategory;
     private Double variancePercentage;
+    private Integer comparableMedianRent;
     private Double confidenceScore;
     private Integer comparableCount;
     private String fairnessExplanation;
@@ -165,6 +166,14 @@ public class RentalListingDto {
 
     public void setVariancePercentage(Double variancePercentage) {
         this.variancePercentage = variancePercentage;
+    }
+
+    public Integer getComparableMedianRent() {
+        return comparableMedianRent;
+    }
+
+    public void setComparableMedianRent(Integer comparableMedianRent) {
+        this.comparableMedianRent = comparableMedianRent;
     }
 
     public Double getConfidenceScore() {

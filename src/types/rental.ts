@@ -37,6 +37,7 @@ export interface RentalListing {
   fairnessScore: number | null; // 0 to 100 index (100 = optimal market value)
   fairnessCategory: FairnessCategory | null;
   variancePercentage: number | null; // e.g. +12.5% or -8.2% relative to market median
+  comparableMedianRent?: number | null; // Median rent of the evaluated comparable cluster (INR/mo)
   confidenceScore: number | null; // 0.0 - 1.0 based on evidence quality
   comparableCount: number | null;
   fairnessExplanation?: string;

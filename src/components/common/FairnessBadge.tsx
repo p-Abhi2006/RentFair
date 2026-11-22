@@ -1,6 +1,6 @@
 import React from 'react';
 import { FairnessCategory } from '../../types/rental';
-import { getFairnessColorDetails, formatVariance } from '../../utils/formatters';
+import { getFairnessColorDetails, formatVariance, isValidFairnessScore } from '../../utils/formatters';
 import { Info, TrendingDown, TrendingUp, Minus } from 'lucide-react';
 
 interface FairnessBadgeProps {
@@ -19,7 +19,9 @@ export const FairnessBadge: React.FC<FairnessBadgeProps> = ({
   size = 'md',
 }) => {
   const details = getFairnessColorDetails(category);
+  const hasVariance = variancePercentage != null && !isNaN(variancePercentage) && isFinite(variancePercentage);
   const variance = formatVariance(variancePercentage);
+  const hasScore = isValidFairnessScore(fairnessScore);
 
   const getCategoryIcon = () => {
     if (!category) return Minus;
@@ -56,15 +58,18 @@ export const FairnessBadge: React.FC<FairnessBadgeProps> = ({
       >
         <IconComponent className="w-3 h-3 shrink-0 opacity-90" aria-hidden="true" />
         <span className="font-semibold">{details.shortLabel}</span>
-        {variancePercentage != null && (
+        {hasVariance && (
           <>
             <span className="text-slate-500 font-mono text-[10px]">|</span>
             <span className="font-mono tabular-nums">{variance.text}</span>
           </>
         )}
         
-        {fairnessScore != null && (
-          <span className="ml-1 pl-1.5 border-l border-slate-700/60 font-mono text-[10px] text-slate-400">
+        {hasScore && (
+          <span
+            className={`ml-1 pl-1.5 border-l border-slate-700/60 font-mono text-[10px] ${details.badgeText}`}
+            title="Market Price Alignment Score: Measures deviation magnitude from neighborhood typical rent, not property quality."
+          >
             {fairnessScore}/100
           </span>
         )}

@@ -170,12 +170,12 @@ public class RentalSearchService {
         }
         if ("variance_asc".equalsIgnoreCase(sortBy)) {
             return Comparator.comparing(
-                    item -> item.getVariancePercentage() != null ? item.getVariancePercentage() : 0.0
+                    item -> item.getVariancePercentage() != null ? item.getVariancePercentage() : Double.MAX_VALUE
             );
         }
-        // Default: highest fairness score first
+        // Default: highest fairness score first; unassessed (null) always sorts after genuine 0-score listings
         return Comparator.comparing(
-                (RentalListingDto item) -> item.getFairnessScore() != null ? item.getFairnessScore() : 0
+                (RentalListingDto item) -> item.getFairnessScore() != null ? item.getFairnessScore() : -1
         ).reversed();
     }
 }

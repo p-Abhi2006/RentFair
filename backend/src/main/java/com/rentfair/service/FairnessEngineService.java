@@ -91,6 +91,7 @@ public class FairnessEngineService {
             target.setFairnessScore(null);
             target.setFairnessCategory(null);
             target.setVariancePercentage(null);
+            target.setComparableMedianRent(null);
             target.setComparableCount(null);
             target.setConfidenceScore(null);
             target.setIsStatisticalOutlier(false);
@@ -116,6 +117,7 @@ public class FairnessEngineService {
             target.setFairnessScore(null);
             target.setFairnessCategory(null);
             target.setVariancePercentage(null);
+            target.setComparableMedianRent(null);
             target.setComparableCount(0);
             target.setConfidenceScore(calculateConfidence(0, 4, target));
             target.setIsStatisticalOutlier(false);
@@ -126,10 +128,23 @@ public class FairnessEngineService {
 
         // 3. Compute baseline statistics across selected comparables
         BaselineStats stats = computeBaselineStats(comparables, tier);
+        if (stats == null || stats.getMedianRent() == null || stats.getMedianRent() <= 0) {
+            target.setFairnessScore(null);
+            target.setFairnessCategory(null);
+            target.setVariancePercentage(null);
+            target.setComparableMedianRent(null);
+            target.setComparableCount(0);
+            target.setConfidenceScore(calculateConfidence(0, 4, target));
+            target.setIsStatisticalOutlier(false);
+            target.setFairnessExplanation("Locality median pricing could not be established from comparable listings.");
+            target.setFairnessAnalysisPerformed(false);
+            return;
+        }
         target.setComparableCount(stats.getSampleSize());
 
         int targetRent = target.getRentAmount();
         int median = stats.getMedianRent();
+        target.setComparableMedianRent(median);
 
         // 4. Calculate percentage variance from median: ((rent - median) / median) * 100
         double variance = ((double) (targetRent - median) / median) * 100.0;
@@ -143,8 +158,10 @@ public class FairnessEngineService {
         target.setConfidenceScore(calculateConfidence(stats.getSampleSize(), stats.getMatchTier(), target));
 
         // 7. Statistical Outlier vs Market Position Separation
-        // Outlier status: strictly based on IQR fences [minTypical, maxTypical] with sample sufficiency (N >= 3)
-        boolean isOutlier = (stats.getSampleSize() >= 3) && (targetRent < stats.getMinTypical() || targetRent > stats.getMaxTypical());
+        // Outlier status: strictly based on IQR fences [minTypical, maxTypical] with sample sufficiency (N >= 3) and non-zero IQR
+        boolean isOutlier = (stats.getSampleSize() >= 3)
+                && (stats.getIqr() != null && stats.getIqr() > 0)
+                && (targetRent < stats.getMinTypical() || targetRent > stats.getMaxTypical());
         target.setIsStatisticalOutlier(isOutlier);
 
         // Deterministic classification with strict precedence:
@@ -442,7 +459,9 @@ public class FairnessEngineService {
      * max(0, min(100, round(100 - |variance| * 2.0)))
      */
     public Integer calculateFairnessScore(Double variance) {
-        if (variance == null) return null;
+        if (variance == null || Double.isNaN(variance) || Double.isInfinite(variance)) {
+            return null;
+        }
         int score = (int) Math.round(100.0 - Math.abs(variance) * 2.0);
         return Math.max(0, Math.min(100, score));
     }
@@ -499,15 +518,19 @@ public class FairnessEngineService {
      * 2. In-fence => Variance bands categorize market position
      */
     public String determineCategory(int rent, BaselineStats stats, double variance, boolean isOutlier) {
-        if (isOutlier) {
+        if (Double.isNaN(variance) || Double.isInfinite(variance)) {
+            return null;
+        }
+
+        if (isOutlier && stats != null && stats.getMinTypical() != null && stats.getMaxTypical() != null) {
             if (rent < stats.getMinTypical()) {
                 return "SIGNIFICANTLY_BELOW_TYPICAL";
-            } else {
+            } else if (rent > stats.getMaxTypical()) {
                 return "SIGNIFICANTLY_ABOVE_TYPICAL";
             }
         }
 
-        // In-fence classification based strictly on median variance
+        // In-fence classification based strictly on signed median variance
         if (variance < -25.0) {
             return "SIGNIFICANTLY_BELOW_TYPICAL";
         } else if (variance < -15.0) {
@@ -532,21 +555,22 @@ public class FairnessEngineService {
         String bhkStr = target.getBhk() != null ? target.getBhk() + " BHK " : "";
 
         String formattedVariance = (variance >= 0 ? "+" : "") + String.format(Locale.US, "%.1f", variance) + "%";
+        String absVariancePct = String.format(Locale.US, "%.1f", Math.abs(variance)) + "%";
 
         if (n < 3) {
             return String.format(Locale.US,
-                    "Limited comparable sample: only %d %slisting(s) available in this locality tier. Median ₹%,d/mo establishes an indicative baseline with wider variance.",
+                    "Limited comparable sample: only %d %slisting(s) available in this locality tier. Comparable median ₹%,d/mo establishes an indicative baseline with wider variance.",
                     n, bhkStr, median);
         }
 
         if (isOutlier) {
             if (rent > stats.getMaxTypical()) {
                 return String.format(Locale.US,
-                        "Asking ₹%,d/mo is a statistical upper outlier (%s vs median ₹%,d/mo) exceeding the upper fence (₹%,d/mo) across %d comparable %slistings.",
+                        "Asking ₹%,d/mo is a statistical upper outlier (%s vs comparable median ₹%,d/mo) exceeding the upper fence (₹%,d/mo) across %d comparable %slistings.",
                         rent, formattedVariance, median, stats.getMaxTypical(), n, bhkStr);
             } else {
                 return String.format(Locale.US,
-                        "Asking ₹%,d/mo is a statistical lower outlier (%s vs median ₹%,d/mo) below the lower fence (₹%,d/mo) across %d comparable %slistings.",
+                        "Asking ₹%,d/mo is a statistical lower outlier (%s vs comparable median ₹%,d/mo) below the lower fence (₹%,d/mo) across %d comparable %slistings.",
                         rent, formattedVariance, median, stats.getMinTypical(), n, bhkStr);
             }
         }
@@ -554,18 +578,18 @@ public class FairnessEngineService {
         // In-fence explanations
         if ("FAIR".equals(category)) {
             return String.format(Locale.US,
-                    "Asking ₹%,d/mo aligns with the locality median (₹%,d/mo, variance %s) across %d comparable %slistings (typical range: ₹%,d - ₹%,d/mo).",
+                    "Asking ₹%,d/mo aligns with the comparable median (₹%,d/mo, variance %s) across %d comparable %slistings (typical range: ₹%,d - ₹%,d/mo).",
                     rent, median, formattedVariance, n, bhkStr, stats.getMinTypical(), stats.getMaxTypical());
         }
 
         if ("BELOW_TYPICAL".equals(category) || "SIGNIFICANTLY_BELOW_TYPICAL".equals(category)) {
             return String.format(Locale.US,
-                    "Asking ₹%,d/mo is %s below the locality median (₹%,d/mo) across %d comparable %slistings (typical range: ₹%,d - ₹%,d/mo).",
-                    rent, formattedVariance, median, n, bhkStr, stats.getMinTypical(), stats.getMaxTypical());
+                    "Asking ₹%,d/mo is %s below the comparable median (₹%,d/mo) across %d comparable %slistings (typical range: ₹%,d - ₹%,d/mo).",
+                    rent, absVariancePct, median, n, bhkStr, stats.getMinTypical(), stats.getMaxTypical());
         }
 
         return String.format(Locale.US,
-                "Asking ₹%,d/mo is %s above the locality median (₹%,d/mo) across %d comparable %slistings (typical range: ₹%,d - ₹%,d/mo).",
-                rent, formattedVariance, median, n, bhkStr, stats.getMinTypical(), stats.getMaxTypical());
+                "Asking ₹%,d/mo is %s above the comparable median (₹%,d/mo) across %d comparable %slistings (typical range: ₹%,d - ₹%,d/mo).",
+                rent, absVariancePct, median, n, bhkStr, stats.getMinTypical(), stats.getMaxTypical());
     }
 }

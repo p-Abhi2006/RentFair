@@ -1,8 +1,10 @@
 import React from 'react';
-import { formatCurrency } from '../../utils/formatters';
+import { FairnessCategory } from '../../types/rental';
+import { formatCurrency, getFairnessColorDetails } from '../../utils/formatters';
 
 interface MarketPositionScaleProps {
   variancePercentage?: number | null;
+  category?: FairnessCategory | null;
   q1?: number | null;
   median?: number | null;
   q3?: number | null;
@@ -12,13 +14,14 @@ interface MarketPositionScaleProps {
 
 export const MarketPositionScale: React.FC<MarketPositionScaleProps> = ({
   variancePercentage,
+  category,
   q1,
   median,
   q3,
   targetRent,
   compact = false,
 }) => {
-  const hasVariance = variancePercentage != null && !isNaN(variancePercentage);
+  const hasVariance = variancePercentage != null && !isNaN(variancePercentage) && isFinite(variancePercentage);
   
   // Pin position along scale: 50% is Median (0% variance)
   // Maps -25% variance to ~15%, 0% to 50%, +25% to ~85%
@@ -26,28 +29,18 @@ export const MarketPositionScale: React.FC<MarketPositionScaleProps> = ({
     ? Math.min(Math.max(50 + variancePercentage * 1.4, 8), 92)
     : 50;
 
-  const isBelow = hasVariance && variancePercentage < -3;
-  const isAbove = hasVariance && variancePercentage > 3;
-  
-  const statusColor = isBelow
-    ? 'text-teal-400'
-    : isAbove
-    ? 'text-amber-400'
-    : 'text-sky-400';
-
-  const dotBg = isBelow
-    ? 'bg-teal-400 border-teal-200 shadow-[0_0_8px_rgba(45,212,191,0.6)]'
-    : isAbove
-    ? 'bg-amber-400 border-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.6)]'
-    : 'bg-sky-400 border-sky-200 shadow-[0_0_8px_rgba(56,189,248,0.6)]';
+  // Derive visual styling strictly from the backend's authoritative category when present
+  const details = getFairnessColorDetails(category);
+  const statusColor = category ? details.badgeText : 'text-slate-300';
+  const dotBg = category ? details.pinDotBg : 'bg-slate-400 border-slate-200';
 
   if (compact) {
     return (
       <div className="w-full font-sans select-none" aria-label="Market Position Scale">
         <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5 font-medium">
-          <span>Q1</span>
+          <span>Typical Low</span>
           <span className="text-slate-300 font-semibold">Median</span>
-          <span>Q3</span>
+          <span>Typical High</span>
         </div>
         
         {/* Track Line with Pin */}
@@ -125,17 +118,17 @@ export const MarketPositionScale: React.FC<MarketPositionScaleProps> = ({
         {/* Axis Labels */}
         <div className="flex items-center justify-between text-xs text-slate-400 mt-2 px-1">
           <div className="text-left">
-            <span className="text-emerald-400 font-semibold block text-[11px]">Q1 (25th %ile)</span>
+            <span className="text-emerald-400 font-semibold block text-[11px]">Typical Low (Q1)</span>
             <span className="tabular-nums text-slate-300">{q1 ? formatCurrency(q1) : 'Lower Range'}</span>
           </div>
 
           <div className="text-center">
-            <span className="text-teal-400 font-bold block text-[11px]">MEDIAN (50th %ile)</span>
+            <span className="text-teal-400 font-bold block text-[11px]">Neighborhood Median</span>
             <span className="text-white font-semibold tabular-nums">{median ? formatCurrency(median) : 'Market Median'}</span>
           </div>
 
           <div className="text-right">
-            <span className="text-amber-400 font-semibold block text-[11px]">Q3 (75th %ile)</span>
+            <span className="text-amber-400 font-semibold block text-[11px]">Typical High (Q3)</span>
             <span className="tabular-nums text-slate-300">{q3 ? formatCurrency(q3) : 'Upper Range'}</span>
           </div>
         </div>
