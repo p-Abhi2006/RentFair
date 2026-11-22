@@ -125,6 +125,12 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             return RateLimitTier.DATABASE;
         }
 
+        // Tier 5: AI Financial Advisor (Diagnosis & Q&A)
+        if (uri.startsWith("/api/v1/finance/advisor") || uri.startsWith("/api/finance/advisor")
+                || uri.startsWith("/api/v2/finance/advisor")) {
+            return RateLimitTier.AI_ADVISOR;
+        }
+
         return null;
     }
 

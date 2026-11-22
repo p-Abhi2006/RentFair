@@ -4,7 +4,8 @@ public enum RateLimitTier {
     COMPARISON("comparison"),
     SEARCH("search"),
     DATABASE("database"),
-    HEALTH("health");
+    HEALTH("health"),
+    AI_ADVISOR("ai-advisor");
 
     private final String tierName;
 

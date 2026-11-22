@@ -43,6 +43,7 @@ public class RateLimitProperties {
             validateTier("search", tiers.getSearch());
             validateTier("database", tiers.getDatabase());
             validateTier("health", tiers.getHealth());
+            validateTier("aiAdvisor", tiers.getAiAdvisor());
         }
     }
 
@@ -78,6 +79,10 @@ public class RateLimitProperties {
         @NotNull
         private TierConfig health = new TierConfig(60, 60, 60);
 
+        @Valid
+        @NotNull
+        private TierConfig aiAdvisor = new TierConfig(10, 10, 60);
+
         public TierConfig getComparison() {
             return comparison;
         }
@@ -108,6 +113,14 @@ public class RateLimitProperties {
 
         public void setHealth(TierConfig health) {
             this.health = health;
+        }
+
+        public TierConfig getAiAdvisor() {
+            return aiAdvisor;
+        }
+
+        public void setAiAdvisor(TierConfig aiAdvisor) {
+            this.aiAdvisor = aiAdvisor;
         }
     }
 
@@ -164,6 +177,7 @@ public class RateLimitProperties {
             case SEARCH -> tiers.getSearch();
             case DATABASE -> tiers.getDatabase();
             case HEALTH -> tiers.getHealth();
+            case AI_ADVISOR -> tiers.getAiAdvisor();
         };
     }
 
