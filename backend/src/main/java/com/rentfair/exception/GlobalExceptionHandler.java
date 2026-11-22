@@ -73,6 +73,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
     }
 
+    @ExceptionHandler(InvalidFinancialInputException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidFinancialInput(InvalidFinancialInputException ex, HttpServletRequest request) {
+        log.warn("Invalid financial calculation request on {}: {}", request.getRequestURI(), ex.getMessage());
+        ApiErrorResponse error = new ApiErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                "INVALID_FINANCIAL_INPUT",
+                ex.getMessage(),
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+    }
+
     @ExceptionHandler(SerpApiNetworkException.class)
     public ResponseEntity<ApiErrorResponse> handleNetworkError(SerpApiNetworkException ex, HttpServletRequest request) {
         log.error("SerpApi communication error: {}", ex.getMessage(), ex);
