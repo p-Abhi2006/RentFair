@@ -1,490 +1,235 @@
-# RentFair 2.0 — Rental Affordability & Financial Intelligence Platform
+# RentFair 2.0
 
-> **Arthaton 2026 Submission** | **Theme: AI for Finance**  
-> *Deterministic Financial Engineering Meets Grounded Generative AI for Tenant Housing Decisions.*
-
-[![Java](https://img.shields.io/badge/Java-21-orange.svg)](https://www.oracle.com/java/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.4-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![React](https://img.shields.io/badge/React-18.3-blue.svg)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue.svg)](https://www.typescriptlang.org/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-3.4-38bdf8.svg)](https://tailwindcss.com/)
-[![Gemini](https://img.shields.io/badge/Google%20Gemini-gemini--1.5--flash-8e75c2.svg)](https://ai.google.dev/)
-[![Tests](https://img.shields.io/badge/Tests-182%20Backend%20%7C%2051%20Frontend-success.svg)](#testing--verification)
+A rental price fairness and affordability platform with deterministic financial calculations and an AI advisor.
 
 ---
 
-## Video Demonstration
+## Why This Project
 
-📺 **[Watch the Video Demo](<INSERT_YOUTUBE_DEMO_LINK_HERE>)**  
-*(Replace `<INSERT_YOUTUBE_DEMO_LINK_HERE>` with your public Arthaton 2026 YouTube submission link)*
+Urban renters—especially in fast-moving markets like Bengaluru—face two disconnected blind spots before signing a lease: **price opacity** across fragmented rental portals, and **cash-flow fragility** caused by multi-month security deposits, society maintenance, commute overhead, and renewal rent hikes. Most portals stop at listing discovery, while naive "AI calculators" risk hallucinating financial percentages.
 
----
-
-## Executive Summary
-
-RentFair 2.0 is an **AI-powered Rental Affordability & Financial Intelligence Platform** developed for Arthaton 2026 under the **AI for Finance** track.
-
-In urban real estate markets across India (Bangalore, Mumbai, NCR, Hyderabad, Pune), tenants face severe informational asymmetries:
-- **Opaque Broker Pricing & Artificial Markups**: Advertised rents often deviate significantly from localized micro-market baselines without transparent comparables.
-- **Hidden Cost-of-Living Blind Spots**: Renters evaluate monthly rent in isolation, ignoring society maintenance charges, utility variations, commute friction, and upfront move-in capital drain (brokerage, deposits, furnishings).
-- **Zero Financial Resilience Modeling**: Leases are signed without stress-testing cash reserves against potential income shocks, annual rent escalations, or unexpected household emergencies.
-
-**RentFair 2.0 solves this crisis** through a dual-engine architecture:
-1. **Deterministic Java Financial Engine (`BigDecimal`)**: Executes mathematically rigorous, audit-proof calculations for affordability ceilings, multi-tier budget allocations, move-in capital drain, and multi-scenario economic stress testing.
-2. **Grounded AI Financial Advisor (Google Gemini `gemini-1.5-flash`)**: Synthesizes verified financial facts into tailored, plain-language lease diagnoses, tactical negotiation leverage, and interactive Q&A—with strict zero-hallucination guardrails and seamless fallback to rule-based intelligence.
+**Key Design Decision:** In RentFair 2.0, **all money math is deterministic using Java `BigDecimal`** (`RoundingMode.HALF_UP`). Every housing budget, cash-flow ratio, upfront move-in capital drain calculation, and 4-scenario stress test runs inside pure Java services before an AI prompt is ever built. **Google Gemini (`gemini-3.8-flash`) is used only to explain verified results and answer tenant questions—never to compute numbers**—and **a deterministic rule-based advisor (`RuleBasedFinancialAdvisorService`) automatically takes over** whenever `GEMINI_API_KEY` is missing, rate-limited, or unavailable.
 
 ---
 
-## Key Features
+## Features
 
-### 1. Deterministic Housing Budget Calculator
-- **50/30/20 & Custom Ratio Frameworks**: Computes safe housing affordability ceilings based on verified net monthly income, living expenses, existing debt obligations, and target savings.
-- **Multi-Tier Allocation Comparison**: Evaluates lease compatibility across **Conservative (25%)**, **Standard (30%)**, and **Stretched (35%)** income tiers.
-- **Living Expense & Savings Runway**: Calculates remaining disposable cash flow, savings surplus/shortfall, and emergency fund runway in months.
-
-### 2. Move-In Capital Drain & Dual-Dimension Affordability
-- **Recurring Monthly Cash-Flow vs. Upfront Capital Outlay**: Evaluates whether a tenant has both the monthly cash flow to sustain rent *and* the upfront liquid capital to survive security deposits, broker commissions, and setup expenses.
-- **Post-Move-In Safety Buffer**: Quantifies liquid savings drain and post-move-in emergency runway.
-- **Multi-Property Comparison**: Benchmarks up to 4 rental properties side-by-side against a single tenant financial profile, generating objective rankings and savings projections.
-
-### 3. Deterministic Housing Stress Testing
-- Simulates four adverse economic scenarios with zero floating-point imprecision:
-  - **Income Reduction (-15%)**: Tests resilience against variable pay cuts, corporate layoffs, or freelance client loss.
-  - **Rent Escalation (+10%)**: Models annual lease renewal hikes against stagnant earnings.
-  - **Utility & Commute Inflation (+20%)**: Stresses secondary housing outflows against inflationary pressure.
-  - **Compound Crisis**: Simulates simultaneous income reduction and rent escalation to determine bankruptcy runway.
-
-### 4. Grounded AI Financial Advisor (Google Gemini)
-- **Model**: Powered by `gemini-1.5-flash` with backend-only API key encapsulation.
-- **Zero-Arithmetic AI**: The LLM is strictly forbidden from performing mathematical calculations; it explains, contextualizes, and advises upon pre-verified mathematical proofs.
-- **Interactive Tenant Q&A**: Answers natural-language tenant inquiries with prompt-injection defense and grounded context.
-- **Dual-Mode Provenance & Transparent Fallback**: Every AI response explicitly states its provenance (`GEMINI_AI` or `RULE_BASED_FALLBACK`), ensuring 100% platform availability even without an API key or under rate limits.
-
-### 5. Rental Price Fairness Engine & Comparable Benchmarks
-- **Tukey Interquartile Range (IQR) Outlier Fencing**: Separates genuine statistical outliers ($Q1 - 1.5 \times IQR$, $Q3 + 1.5 \times IQR$) from continuous distribution variance.
-- **4-Tier Comparable Matching Cascade**:
-  - *Tier 1*: Exact locality + Exact BHK + Compatible Property Type + Area within $\pm30\%$
-  - *Tier 2*: Exact locality + Exact BHK + Compatible Property Type (Area relaxed)
-  - *Tier 3*: Exact locality + Exact BHK (Property Type relaxed)
-  - *Tier 4*: Exact locality (BHK relaxed)
-- **Strict Target Exclusion**: The evaluated listing is rigorously excluded from its own comparable cluster to eliminate circular bias.
-- **Unified Benchmark Metric**: Rental cards, comparison tables, and modals display the exact comparable-cluster median (`comparableMedianRent`) that drives the fairness percentage.
+- **Smart Housing Budget Planner** — Computes sustainable rent ceilings from net monthly income, itemized living overhead (food, transport, utilities, debt/EMIs, other), savings targets, and customizable ratios (`10%–60%`), comparing Conservative (`25%`), Balanced (`30%`), Stretched (`35%`), and Custom budget tiers with emergency fund runway metrics.
+- **Lease Affordability Analyzer (Monthly Outflow vs. Upfront Move-In Drain)** — Evaluates any rental across two financial dimensions: recurring monthly cash-flow burden (rent + maintenance + utilities + commute vs. disposable income and savings target) and Day-1 liquid capital drain (security deposit + first month rent + brokerage + moving costs vs. liquid reserves). Supports side-by-side ranking for up to 4 candidate properties.
+- **Financial Stress Testing (4 Scenarios Including Combined Crisis)** — Simulates adverse financial shocks (`-15%` income cut, `+10%` rent escalation, `+20%` utility & commute inflation, plus a simultaneous **Compound Crisis**) with customizable shock percentages to surface post-shock emergency runway and insolvency risk grades (`HIGHLY_RESILIENT` to `CRITICAL_DEFICIT`).
+- **AI Financial Advisor with Deterministic Fallback** — Generates grounded lease diagnoses, risk breakdowns, tactical negotiation points, and interactive natural-language Q&A via Google Gemini (`gemini-3.8-flash`) with prompt-injection sanitization, explicit provenance badges (`GEMINI_AI` vs. `RULE_BASED_FALLBACK`), and zero-downtime rule-based failover.
+- **Rental Price Fairness Analysis & Market Benchmarks** — Aggregates cross-portal Google Search listings via SerpApi, cleans unstructured snippets without fabricating missing fields, excludes the target listing from its own peer cluster, applies a 4-tier comparable cascade, and flags outliers using **Median and Tukey Interquartile Range (`1.5 × IQR`) fences** alongside cross-locality market comparisons.
 
 ---
 
-## System Architecture
+## Tech Stack
+
+- **Backend:** Java 21, Spring Boot 3.3.4 (Spring Web `RestClient`, Spring Data JPA, Jakarta Bean Validation, Spring Cache), Bucket4j 8.10.1 + Caffeine (rate limiting), `dotenv-java`
+- **Database & Migrations:** PostgreSQL (production), H2 in `MODE=PostgreSQL` (zero-Docker local dev), HikariCP, Flyway (`V1`–`V3` versioned migrations)
+- **AI & External Data:** Google Gemini API (`gemini-3.8-flash`), SerpApi (Google Search engine for live rental aggregation)
+- **Frontend:** React 18.3, TypeScript 5.6, Vite 6.0, Tailwind CSS 3.4, Lucide Icons
+- **Deployment & Tooling:** Multi-stage Docker (`Dockerfile`, `docker-compose.yml`), Vercel static config (`vercel.json`), JUnit 5 + Mockito, Node `node:test` + `tsx`
+
+---
+
+## Architecture Overview
+
+The Spring Boot backend is structured into clean, single-responsibility layers:
+
+1. **Perimeter Filters (`RateLimitingFilter`, `AppConfig.corsFilter`)** — Handles CORS preflight and enforces per-IP Bucket4j token-bucket limits backed by bounded Caffeine caches and spoof-resistant `ClientIpResolver` IP parsing.
+2. **REST Controllers (`com.rentfair.controller.*`)** — Expose `/api/v1/finance/*`, `/api/rentals/search`, `/api/v1/market-baseline`, `/api/v1/market-comparison`, and `/api/health/*` endpoints with Jakarta `@Valid` input checks and centralized `GlobalExceptionHandler` error formatting.
+3. **Deterministic Finance & Fairness Services (`com.rentfair.service.*`)** — `BudgetCalculationService`, `AffordabilityCalculationService`, and `HousingStressTestService` execute `BigDecimal` math; `FairnessEngineService`, `MarketBaselineService`, and `MarketComparisonService` compute comparable-cluster medians and Tukey IQR statistics.
+4. **AI Orchestration & Provider Layer (`AiFinancialAdvisorService`, `GeminiLlmProvider`, `RuleBasedFinancialAdvisorService`)** — Combines verified math into `AdvisorCalculationReferencesDto`, sanitizes user Q&A input, calls Gemini over HTTPS `RestClient`, locks verdicts deterministically, and fails over cleanly to rule-based advisory.
+5. **Ingestion & Persistence (`SerpApiClient`, `SerpApiResultParser`, `RentalListingRepository`, `SearchQueryRepository`)** — Fetches search results behind a global outbound Bucket4j limiter, extracts attributes with regex gates, and persists listings/audit queries via Flyway-governed JPA repositories.
 
 ```mermaid
-flowchart TD
-    User([Tenant / User Browser])
-    
-    subgraph Frontend ["Frontend (React 18 + TypeScript + Vite)"]
-        UI_Search[Rental Discovery & Fairness]
-        UI_Budget[Housing Budget Planner]
-        UI_Afford[Lease Affordability Evaluator]
-        UI_Stress[Housing Stress Test Dashboard]
-        UI_AI[Grounded AI Financial Advisor]
-    end
+flowchart LR
+    UI["React 18 + TypeScript SPA"] -->|HTTP / JSON| Filters["CORS + Bucket4j RateLimitingFilter"]
+    Filters --> Controllers["REST Controllers (@RestController)"]
 
-    subgraph Backend ["Backend (Spring Boot 3.3.4 + Java 21)"]
-        Ctrl_Afford[AffordabilityController]
-        Ctrl_Budget[BudgetController]
-        Ctrl_Advisor[AiFinancialAdvisorController]
-        Ctrl_Search[RentalSearchController]
-        Ctrl_Baseline[MarketBaselineController]
-        
-        subgraph DeterministicEngine ["Deterministic Financial Engine (Java BigDecimal)"]
-            Svc_Budget[BudgetCalculationService]
-            Svc_Afford[AffordabilityCalculationService]
-            Svc_Stress[HousingStressTestService]
-            Svc_Fairness[FairnessEngineService]
-        end
-        
-        subgraph AiLayer ["AI Advisory & Resilience Layer"]
-            Svc_AiOrch[AiFinancialAdvisorService]
-            Prov_Gemini[GeminiLlmProvider\ngemini-1.5-flash]
-            Prov_Fallback[RuleBasedFinancialAdvisorService\nDeterministic Fallback]
-        end
-        
-        subgraph Protection ["Security & Reliability"]
-            RL[Bucket4j Token Bucket Rate Limiting]
-            PI[Prompt Injection Sanitizer]
-        end
-    end
+    Controllers --> Finance["Deterministic Finance Engines\n(Java BigDecimal: Budget, Affordability, Stress Test)"]
+    Controllers --> Fairness["FairnessEngineService\n(4-Tier Clustering + Tukey IQR)"]
+    Controllers --> Advisor["AiFinancialAdvisorService"]
 
-    subgraph External ["External Services & Data"]
-        GeminiAPI[Google Gemini API]
-        SerpAPI[SerpApi Google Engine]
-        DB[(PostgreSQL / In-Memory H2)]
-    end
+    Advisor --> Finance
+    Advisor -->|"Verified Math Context\n(Prompt Sanitized)"| Gemini["GeminiLlmProvider\n(gemini-3.8-flash)"]
+    Advisor -.->|"Missing Key / 429 / Timeout\nAutomatic Failover"| Fallback["RuleBasedFinancialAdvisorService"]
 
-    User <--> Frontend
-    Frontend <--> |REST API / JSON| Backend
-    
-    Ctrl_Budget --> Svc_Budget
-    Ctrl_Afford --> Svc_Afford
-    Ctrl_Search --> Svc_Fairness
-    Ctrl_Advisor --> Svc_AiOrch
-    
-    Svc_AiOrch --> Svc_Afford
-    Svc_AiOrch --> Svc_Stress
-    Svc_AiOrch --> PI
-    PI --> Prov_Gemini
-    PI -.->|Failover / No Key| Prov_Fallback
-    
-    Prov_Gemini -->|Backend HTTPS| GeminiAPI
-    Ctrl_Search -->|Cached & Throttled| SerpAPI
-    Backend --> DB
+    Fairness --> Serp["SerpApiClient (+Outbound Bucket)\n& SerpApiResultParser"]
+    Controllers --> DB[("PostgreSQL / H2\n(Flyway V1–V3)")]
 ```
 
 ---
 
-## Deterministic Financial Engine vs. AI Advisory
+## Screenshots
 
-A foundational principle of RentFair 2.0 is the **strict architectural separation between mathematical computation and natural-language explanation**:
-
-```
-+---------------------------------------------------------------------------------+
-|                     TENANT FINANCIAL DECISION PIPELINE                          |
-+---------------------------------------------------------------------------------+
-|                                                                                 |
-|  1. INPUT DATA                                                                  |
-|     Monthly Income, Savings, Fixed Debts, Property Rent, Deposit, Commute       |
-|                                     │                                           |
-|                                     ▼                                           |
-|  2. DETERMINISTIC ENGINE (Java 21 BigDecimal — HALF_UP Rounding)                |
-|     • Net Rent-to-Income Ratio = (Rent / Income) * 100                          |
-|     • Total Housing Outflow = Rent + Maintenance + Utilities + Commute          |
-|     • Upfront Move-In Drain = Deposit + Brokerage + Moving Costs                |
-|     • Emergency Runway = Remaining Savings / Stressed Monthly Expenses          |
-|     • Stress Scenarios: -15% Income, +10% Rent, +20% Inflation                  |
-|                                     │                                           |
-|                                     ▼                                           |
-|  3. VERIFIED PROOF OBJECT (AdvisorCalculationReferencesDto)                     |
-|     Immutable, audit-ready data contract of all numbers and percentages        |
-|                                     │                                           |
-|                                     ▼                                           |
-|  4. GROUNDED GEMINI PROMPT INJECTION (gemini-1.5-flash)                         |
-|     System Instruction: "Never calculate arithmetic. Quote exact verified       |
-|     numbers from context. Focus on lease negotiation and risk diagnosis."       |
-|                                     │                                           |
-|                 ┌───────────────────┴───────────────────┐                       |
-|                 ▼                                       ▼                       |
-|     [Primary: GEMINI_AI]                   [Fallback: RULE_BASED_FALLBACK]      |
-|     Natural language diagnosis,             Structured, rule-based diagnostic   |
-|     negotiation leverage & risk advice      bulletins with zero external calls   |
-|                 │                                       │                       |
-|                 └───────────────────┬───────────────────┘                       |
-|                                     ▼                                           |
-|  5. PROVENANCED RESPONSE TO TENANT                                              |
-|     UI renders AI advice alongside verified math and explicit provenance badge  |
-+---------------------------------------------------------------------------------+
-```
-
-### Why LLMs Must Not Calculate Financial Numbers
-- **Probabilistic Imprecision**: LLMs predict likely tokens; they do not perform arithmetic. Asking an LLM to divide monthly rent by net income produces hallucinations, rounding inconsistencies, and misleading advice.
-- **Regulatory Integrity**: Financial applications require deterministic repeatability. If two tenants have identical financial profiles, their affordability score and runway calculations must be identical to the exact paisa.
-- **RentFair's Solution**: All numbers, ratios, and stress simulations are computed deterministically in Java before any AI prompt is constructed. The AI is used exclusively for what it does best: contextual reasoning, natural-language explanation, and strategic lease negotiation advice.
+| Smart Housing Budget Planner | Lease Affordability Analyzer | Financial Stress Test & AI Advisor |
+| :---: | :---: | :---: |
+| ![Housing Budget Planner](docs/screenshots/housing-budget.png) | ![Lease Affordability](docs/screenshots/lease-affordability.png) | ![AI Advisor & Stress Test](docs/screenshots/stress-test-advisor.png) |
 
 ---
 
-## Gemini AI Integration Details
+## Prerequisites
 
-| Parameter | Configuration | Source Reference |
-| :--- | :--- | :--- |
-| **Model** | `gemini-1.5-flash` | `backend/src/main/resources/application.properties` (`gemini.model`) |
-| **API Endpoint** | `https://generativelanguage.googleapis.com/v1beta/models` | `GeminiProperties.java` |
-| **Key Handling** | Server-side only via `GEMINI_API_KEY` | Zero frontend exposure; rejected from client network traces |
-| **Temperature** | `0.2` (Low temperature for maximum factual fidelity) | `application.properties` |
-| **Max Tokens** | `1024` | `application.properties` |
-| **Timeout** | `15 seconds` with bounded client connections | `application.properties` |
-| **Fallback** | `RuleBasedFinancialAdvisorService` | Instant failover on HTTP 429, 5xx, timeouts, or empty key |
-| **Injection Guard** | Regex sanitizer matching prompt manipulation patterns | `AiFinancialAdvisorService.java` |
+- **Java Development Kit (JDK):** 21+
+- **Apache Maven:** 3.9+ (`mvn` on PATH)
+- **Node.js & npm:** Node 18+ (tested with Node 26.1)
+- **PostgreSQL:** Optional (defaults to embedded H2 in `MODE=PostgreSQL` for zero-setup local development)
 
 ---
 
-## Complete API Reference
+## Local Setup
 
-All backend endpoints are prefixed with `/api/v1` (with backward-compatible aliases supported).
+### 1. Clone & Configure Environment Variables
 
-### Financial Affordability & Housing Budget
-| Method | Path | Description |
-| :--- | :--- | :--- |
-| `POST` | `/api/v1/finance/budget/calculate` | Computes 50/30/20 housing budget, affordability ceilings, and categorical living expense breakdown. *(Alias: `/api/v1/finance/budget`)* |
-| `POST` | `/api/v1/finance/affordability/evaluate` | Evaluates single property recurring cash flow and upfront move-in capital drain. *(Alias: `/api/v1/finance/affordability`)* |
-| `POST` | `/api/v1/finance/affordability/compare` | Compares up to 4 rental properties against a single tenant financial profile. |
-
-### AI Financial Advisory & Stress Testing
-| Method | Path | Description |
-| :--- | :--- | :--- |
-| `POST` | `/api/v1/finance/advisor/diagnose` | Generates grounded AI lease diagnosis, negotiation leverage, and risk mitigation plan. |
-| `POST` | `/api/v1/finance/advisor/ask` | Answers natural-language tenant financial questions grounded in verified arithmetic. |
-| `POST` | `/api/v1/finance/advisor/stress-test` | Executes deterministic 4-scenario financial stress testing (-15% income, +10% rent, +20% inflation, compound). *(Aliases: `/api/v1/finance/stress-test`, `/api/v2/finance/stress-test`)* |
-
-### Rental Discovery & Market Fairness
-| Method | Path | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/rentals/search` | Searches rental listings with SerpApi Google Engine, extracts attributes, and calculates Tukey fairness scores. *(Alias: `/api/v1/rentals`)* |
-| `GET` | `/api/v1/rentals/{id}` | Fetches detailed listing record by ID. |
-| `GET` | `/api/v1/rentals/compare` | Fetches multiple listings by comma-separated IDs for side-by-side comparison. |
-| `GET` | `/api/v1/market-baseline` | Returns statistical median and IQR baseline metrics for a locality and BHK. *(Alias: `/api/market-baseline`)* |
-| `POST` | `/api/v1/market-comparison` | Compares rental market baselines across multiple localities. *(Aliases: `/api/market-comparison`, `GET /api/v1/market-comparison`)* |
-
-### System Health & Observability
-| Method | Path | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/health` | Comprehensive health check with uptime, database status, and SerpApi configuration status. |
-| `GET` | `/api/health/readiness` | Dependency readiness probe validating database connectivity (HTTP 200 / HTTP 503). |
-| `GET` | `/api/health/liveness` | Lightweight zero-dependency liveness probe confirming Tomcat and Spring context state. |
-
----
-
-## Technology Stack
-
-### Backend
-- **Language**: Java 21 (LTS)
-- **Framework**: Spring Boot 3.3.4 (Spring Web, Spring Data JPA, Spring Validation, Spring Cache)
-- **Database Migrations**: Flyway 10.x
-- **Persistence**: PostgreSQL (production) / H2 in-memory in PostgreSQL compatibility mode (zero-Docker local dev)
-- **Rate Limiting**: Bucket4j 8.10.1 (Token Bucket algorithm) + Caffeine in-memory cache
-- **Environment Management**: Dotenv-Java 3.1.0
-
-### Frontend
-- **Framework**: React 18.3.1
-- **Language**: TypeScript 5.6.3
-- **Build Tool**: Vite 6.0.3
-- **Styling**: Tailwind CSS 3.4.16 with PostCSS and Autoprefixer
-- **UI Components & Icons**: Lucide React 0.469.0, clsx 2.1.1, tailwind-merge 2.6.0
-
----
-
-## Prerequisites & Step-by-Step Local Setup
-
-### Prerequisites
-- **Java Development Kit (JDK)**: Version 21 or higher ([Eclipse Temurin 21](https://adoptium.net/) recommended)
-- **Node.js**: Version 18.x or higher ([Node.js LTS](https://nodejs.org/))
-- **Maven**: Version 3.9+ (or use the included Maven wrapper `mvnw` / `mvnw.cmd`)
-- **Git**: Installed and available on system PATH
-
----
-
-### Step 1: Clone the Repository
 ```bash
-git clone https://github.com/abhinavanilbhardwaj/rentfair.git
-cd rentfair
+git clone https://github.com/p-Abhi2006/RentFair.git
+cd RentFair
+cp .env.example .env
 ```
 
----
+- Edit `.env` with your local values (or leave `GEMINI_API_KEY` and `SERPAPI_API_KEY` blank to evaluate fallback advisor mode and frontend Demo Dataset mode).
+- Optional backend property overrides can be placed in `backend/src/main/resources/application-local.properties` (see [`backend/src/main/resources/application-example.properties`](backend/src/main/resources/application-example.properties)). Never commit real secrets.
 
-### Step 2: Configure Environment Variables
+### 2. Database Setup
 
-Create a `.env` file in the project root:
+No external database is required locally—Spring Boot runs embedded H2 in PostgreSQL compatibility mode and automatically executes Flyway migrations (`V1`–`V3`) on startup.
+
+To run against local or cloud **PostgreSQL** instead, set these in `.env`:
 
 ```ini
-# Server Port
-PORT=8080
-
-# Google Gemini API Key (Optional: system seamlessly falls back to deterministic rule-based advisory if omitted)
-GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-1.5-flash
-
-# SerpApi Key (Optional: system provides rich mock rental data if omitted)
-SERPAPI_API_KEY=your_serpapi_key_here
-
-# Database Configuration (Defaults to embedded H2 in PostgreSQL mode; no external database required)
-DATABASE_URL=jdbc:h2:mem:rentfair;DB_CLOSE_DELAY=-1;MODE=PostgreSQL
-DATABASE_USERNAME=sa
-DATABASE_PASSWORD=
-
-# CORS Allowed Origins
-CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://localhost:4173
-
-# Frontend API Target
-VITE_API_BASE_URL=http://localhost:8080
-```
-
-> [!NOTE]
-> **Zero-Setup Development Mode**: Neither `GEMINI_API_KEY` nor `SERPAPI_API_KEY` is mandatory to run and evaluate RentFair 2.0. If `GEMINI_API_KEY` is not provided, the platform automatically activates its built-in `RuleBasedFinancialAdvisorService`. If `SERPAPI_API_KEY` is not provided, the platform automatically serves realistic curated rental listings across Bangalore localities.
-
----
-
-### Step 3: Build & Start the Backend
-
-Open a terminal in the project root:
-
-```bash
-cd backend
-
-# On Windows (PowerShell / Command Prompt):
-.\mvnw.cmd spring-boot:run
-
-# On Linux / macOS:
-./mvnw spring-boot:run
-```
-
-The Spring Boot backend will start on `http://localhost:8080`.  
-Verify health by navigating to `http://localhost:8080/api/health`.
-
----
-
-### Step 4: Build & Start the Frontend
-
-Open a second terminal in the project root:
-
-```bash
-# Install frontend dependencies
-npm install
-
-# Start Vite development server
-npm run dev
-```
-
-The Vite dev server will start on `http://localhost:5173`. Open this URL in your web browser.
-
----
-
-## Environment Variables Reference
-
-| Variable | Default Value | Required? | Description |
-| :--- | :--- | :--- | :--- |
-| `PORT` | `8080` | No | HTTP server port for Spring Boot. |
-| `GEMINI_API_KEY` | *(empty)* | Optional | Google Gemini API key. If absent, fallback advisor engages automatically. |
-| `GEMINI_MODEL` | `gemini-1.5-flash` | No | Gemini model name. |
-| `SERPAPI_API_KEY` | *(empty)* | Optional | SerpApi key for real-time web rental scraping. |
-| `DATABASE_URL` | `jdbc:h2:mem:rentfair;DB_CLOSE_DELAY=-1;MODE=PostgreSQL` | No | JDBC connection string. Defaults to zero-Docker in-memory H2. |
-| `DATABASE_USERNAME` | `sa` | No | Database username. |
-| `DATABASE_PASSWORD` | *(empty)* | No | Database password. |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:5173,http://localhost:4173` | No | Comma-delimited list of permitted CORS origins. |
-| `VITE_API_BASE_URL` | `http://localhost:8080` | No | API base URL consumed by Vite client. |
-
----
-
-## Database & Schema Migrations
-
-RentFair utilizes **Flyway** for database schema versioning. Migrations execute automatically upon application startup from `backend/src/main/resources/db/migration/`:
-
-1. `V1__initial_schema.sql`: Creates core `rental_listings` and `market_baselines` tables with primary keys, constraints, and audit timestamps.
-2. `V2__add_provenance_and_extraction_columns.sql`: Adds metadata columns for provenance tracking, confidence scoring, and unstructured text parsing.
-3. `V3__add_query_indexes.sql`: Adds multi-column composite indexes covering `(locality, bhk, rent_amount)` to accelerate sub-millisecond filtering.
-
-### Running with PostgreSQL (Production)
-To connect to an external PostgreSQL instance, update your `.env` or system environment variables:
-```ini
-DATABASE_URL=jdbc:postgresql://localhost:5432/rentfair_db
+DATABASE_URL=jdbc:postgresql://localhost:5432/rentfair
 DATABASE_USERNAME=postgres
-DATABASE_PASSWORD=your_password
+DATABASE_PASSWORD=your_postgres_password_here
 DATABASE_DRIVER=org.postgresql.Driver
 ```
 
----
+### 3. Run the Backend (`http://localhost:8080`)
 
-## Testing & Verification
-
-RentFair 2.0 has been rigorously validated across automated backend and frontend test suites:
-
-### Backend Test Suite (182 Tests)
-Run all backend tests:
 ```bash
 cd backend
-.\mvnw.cmd test
+mvn spring-boot:run
 ```
-- **182 Tests Passed | 0 Failures | 0 Errors | 0 Skipped**
-- **Coverage**:
-  - `BudgetCalculationServiceTest`: 50/30/20 budget calculations, tier breakdowns, zero income boundaries.
-  - `AffordabilityCalculationServiceTest`: Cash-flow burden, move-in capital drain, multi-property ranking.
-  - `HousingStressTestServiceTest`: Income shock (-15%), rent escalation (+10%), utility inflation (+20%), compound crises.
-  - `AiFinancialAdvisorServiceTest`: Grounded prompt composition, calculation reference verification, zero-arithmetic validation.
-  - `FairnessEngineServiceTest`: Tukey IQR outlier fences, 4-tier comparable cascade, strict target exclusion.
-  - `RateLimitServiceTest`: Bucket4j token bucket rate limiting across Tier 1–5 endpoints.
 
-### Frontend Test Suite (51 Tests across 7 Suites)
-Run frontend verification suites:
+*(From repo root, you can also run `mvn -f backend/pom.xml spring-boot:run`.)*
+
+### 4. Run the Frontend (`http://localhost:3000`)
+
+In a second terminal from the repository root:
+
 ```bash
-npx tsx tests/stage2Verification.test.ts
-npx tsx tests/stage3Verification.test.ts
-npx tsx tests/stage4Verification.test.ts
-npx tsx tests/stage5Verification.test.ts
-npx tsx tests/benchmarkConsistencyVerification.test.ts
-npx tsx tests/fairnessColorVerification.test.ts
-npx tsx tests/fairnessDisplay.test.ts
+npm install
+npm run dev
 ```
-- **51 Tests Passed | 0 Failures**
-- **Coverage**:
-  - Financial type contracts & DTO serialization.
-  - Budget calculations and stress test UI state mapping.
-  - AI Advisor Q&A and diagnosis panel rendering.
-  - Single-benchmark consistency between rental cards, modals, and comparison tables.
-  - WCAG-compliant color contrast for fairness and financial status badges.
+
+*(On Windows PowerShell if script execution policy restricts `npm.ps1`, run `npm.cmd install` and `npm.cmd run dev`.)*
+
+Open `http://localhost:3000` in your browser. Note that the frontend also provides a built-in **Explore Demo Dataset** mode on the landing page for offline walkthroughs without live SerpApi credits.
 
 ---
 
-## Statistical Methodology & Transparency Disclosures
+## Running Tests & Production Builds
 
-### 1. Tukey's Interquartile Range (IQR) Outlier Fencing
-Rather than using arbitrary thresholds, RentFair calculates quartile boundaries across comparable listing sets:
-$$\text{IQR} = Q_3 - Q_1$$
-$$\text{Lower Typical Bound} = \max(0, Q_1 - 1.5 \times \text{IQR})$$
-$$\text{Upper Typical Bound} = Q_3 + 1.5 \times \text{IQR}$$
+### Backend Tests (JUnit 5 + Mockito) & Package Build
 
-- Listings outside the typical bounds are classified as statistical outliers (`SIGNIFICANTLY_BELOW_TYPICAL` or `SIGNIFICANTLY_ABOVE_TYPICAL`).
-- Outlier detection requires sample sufficiency ($N \ge 3$) with non-zero IQR.
+```bash
+cd backend
+mvn clean test package
+```
 
-### 2. Comparable Cluster Benchmark Consistency
-To prevent benchmark collisions:
-- Every displayed percentage variance and rupee difference is calculated against the **exact comparable-cluster median** (`comparableMedianRent`) of the listing's matched tier.
-- Page-level locality averages are displayed strictly as contextual references and are never conflated with listing-specific fairness calculations.
+### Frontend TypeScript Tests & Production Build
 
-### 3. Demo Data Transparency
-- Live searches scrape current real estate listings via SerpApi.
-- If SerpApi is unconfigured or exhausts its quota, RentFair transparently serves pre-seeded, realistic market baseline data across popular Bangalore micro-markets (Whitefield, Indiranagar, Koramangala, Bellandur, HSR Layout).
-- All AI responses explicitly report their generation provenance (`GEMINI_AI` vs `RULE_BASED_FALLBACK`).
+```bash
+# Type-check and production Vite build
+npm run build
+
+# Run verification test suites
+npx tsx --test tests/*.test.ts
+```
+
+*(On Windows PowerShell, use `npm.cmd run build` and `npx.cmd tsx --test tests/*.test.ts`.)*
 
 ---
 
-## Project Directory Structure
+## Environment Variables
 
-```
+| Variable | Default Value | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `PORT` | `8080` | No | Backend HTTP port. |
+| `GEMINI_API_KEY` | *(empty)* | Optional | Google Gemini API key. If omitted/invalid, `AiFinancialAdvisorService` fails over automatically to `RuleBasedFinancialAdvisorService`. |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | No | Gemini model identifier used by `GeminiLlmProvider`. |
+| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/models` | No | Base URL for Gemini REST calls. |
+| `SERPAPI_API_KEY` | *(empty)* | Optional* | SerpApi key for live rental searches (*required for live `/api/rentals/search` & `/api/v1/market-comparison`; UI Demo Mode works without it). |
+| `DATABASE_URL` | `jdbc:h2:mem:rentfair;DB_CLOSE_DELAY=-1;MODE=PostgreSQL` | No | JDBC or `postgres://` URI (`DatabaseConfig` converts cloud `postgres://` URIs automatically). |
+| `DATABASE_USERNAME` | `sa` | No | Database username. |
+| `DATABASE_PASSWORD` | *(empty)* | No | Database password. |
+| `DATABASE_DRIVER` | `org.h2.Driver` | No | JDBC driver class (`org.postgresql.Driver` when using JDBC PostgreSQL URLs). |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:5173,http://localhost:4173` | No | Comma-separated allowed browser origins. |
+| `VITE_API_BASE_URL` | `http://localhost:8080` (dev) / `""` (prod) | No | Backend API base URL consumed by the React client. |
+
+---
+
+## Project Structure
+
+```text
 RentFair/
-├── backend/                               # Spring Boot 3.3.4 Backend
-│   ├── src/main/java/com/rentfair/
-│   │   ├── ai/                            # Gemini LLM Provider & DTOs
-│   │   │   ├── dto/                       # LlmCompletionRequest, LlmCompletionResponse
-│   │   │   └── provider/                  # GeminiLlmProvider, LlmProvider interface
-│   │   ├── config/                        # GeminiProperties, SerpApiProperties, CacheConfig
-│   │   ├── controller/                    # REST API Controllers (Affordability, Budget, Advisor, Search)
-│   │   ├── dto/                           # Data Transfer Objects
-│   │   │   └── finance/                   # HousingBudget, Affordability, StressTest, Advisor DTOs
-│   │   ├── model/                         # JPA Entities (RentalListing, MarketBaseline)
-│   │   ├── ratelimit/                     # Bucket4j Token Bucket & Client IP Resolvers
-│   │   ├── repository/                    # Spring Data Repositories
-│   │   └── service/                       # Business Logic (Budget, Affordability, StressTest, AI, Fairness)
-│   ├── src/main/resources/
-│   │   ├── application.properties         # Backend configuration & defaults
-│   │   └── db/migration/                  # Flyway SQL migrations (V1, V2, V3)
-│   └── pom.xml                            # Maven dependencies & build setup
-├── src/                                   # React 18 + TypeScript Frontend
+├── backend/
+│   ├── .env.example
+│   ├── pom.xml                                  # Maven dependencies (Java 21, Spring Boot 3.3.4, Flyway, Bucket4j)
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/rentfair/
+│       │   │   ├── RentFairApplication.java     # Spring Boot entrypoint + dotenv loader
+│       │   │   ├── ai/                          # LlmProvider interface, GeminiLlmProvider, OpenAiLlmProvider (stub)
+│       │   │   ├── client/                      # SerpApiClient (+ outbound Bucket4j limiter) & SerpApi DTOs
+│       │   │   ├── config/                      # AppConfig, DatabaseConfig, GeminiProperties, RateLimitProperties, SpaWebMvcConfig
+│       │   │   ├── controller/                  # Affordability, Budget, AiFinancialAdvisor, RentalSearch, MarketBaseline, MarketComparison, Health
+│       │   │   ├── dto/                         # Rental DTOs + finance/ financial DTO contracts
+│       │   │   ├── exception/                   # GlobalExceptionHandler & typed domain exceptions
+│       │   │   ├── model/                       # RentalListingEntity, SearchQueryEntity
+│       │   │   ├── ratelimit/                   # RateLimitingFilter, RateLimitRegistry, ClientIpResolver
+│       │   │   ├── repository/                  # Spring Data JPA repositories
+│       │   │   ├── service/                     # Budget, Affordability, HousingStressTest, AiAdvisor, RuleBasedAdvisor, FairnessEngine, Market*
+│       │   │   └── util/                        # RentalQueryBuilder & SerpApiResultParser
+│       │   └── resources/
+│       │       ├── application.properties
+│       │       ├── application-example.properties
+│       │       └── db/migration/                # Flyway V1, V2, V3 SQL scripts
+│       └── test/java/com/rentfair/              # Backend unit & integration test suites
+├── docs/
+│   └── screenshots/                             # UI screenshot assets
+├── public/                                      # Static favicon & SPA redirects
+├── src/
 │   ├── components/
-│   │   ├── common/                        # Buttons, Badges, Modals, StatCards
-│   │   ├── compare/                       # Multi-property comparison tables
-│   │   ├── finance/                       # AI Financial Advisor, Stress Test Dashboard, Budget Planners
-│   │   ├── listings/                      # RentalCard, ListingModal, FilterBar
-│   │   └── search/                        # Search input, locality autocomplete
-│   ├── data/                              # Curated fallback listings & market baselines
-│   ├── pages/                             # Overview, HousingBudget, RentalAffordability, AiAdvisor, Compare
-│   ├── services/                          # API client integrations
-│   ├── types/                             # TypeScript interfaces & DTO contracts
-│   └── App.tsx                            # Primary application shell & navigation
-├── tests/                                 # Automated TypeScript test suites
-├── public/                                # Static web assets & favicon
-├── package.json                           # Frontend scripts & dependencies
-├── vite.config.ts                         # Vite configuration & development proxy
-└── README.md                              # Project documentation
+│   │   ├── common/                              # FairnessBadge, FairnessScoreGauge, MarketPositionScale, PriceDistributionChart, FeedbackWidget
+│   │   ├── compare/                             # ComparisonTable
+│   │   ├── finance/                             # AiFinancialAdvisorPanel, AiAdvisorQna, HousingStressTestDashboard, FinancialProvenanceBadge
+│   │   ├── landing/                             # HeroSection
+│   │   ├── layout/                              # Navbar, Footer
+│   │   ├── listings/                            # RentalCard, ListingModal
+│   │   └── search/                              # SearchPanel
+│   ├── data/                                    # Verified Whitefield demo dataset
+│   ├── pages/                                   # Overview, HousingBudget, RentalAffordability, AiAdvisor, ExploreRentals, Compare, MarketCompare, Saved, Insights, About
+│   ├── services/                                # rentalService.ts, financeService.ts
+│   ├── types/                                   # rental.ts, finance.ts
+│   └── utils/                                   # formatters.ts
+├── tests/                                       # TypeScript verification test suites
+├── .env.example
+├── Dockerfile                                   # Multi-stage build (Node 20 + Maven + Temurin 21 JRE Alpine)
+├── docker-compose.yml
+├── package.json
+├── vercel.json
+└── vite.config.ts
 ```
 
 ---
 
-## Arthaton 2026 Submission Note & Disclaimer
+## Honest Limitations & Future Work
 
-RentFair 2.0 was designed and engineered specifically for **Arthaton 2026** under the **AI for Finance** theme.
-
-**Financial Disclaimer**: RentFair 2.0 provides automated financial decision intelligence and educational budget models based on user-supplied numbers and public market estimates. It does not constitute formal, accredited financial, legal, or investment advice. Tenants should review formal lease agreements with licensed legal and financial professionals.
+- **Snippet-Level Rental Parsing:** Because SerpApi returns Google Search organic snippets (`~150–300` characters) rather than full portal detail pages, carpet area (`carpetAreaSqft`) and deposit amounts are sometimes absent (`PARTIAL` extraction status). RentFair preserves `null` instead of fabricating values.
+- **Unbounded Search Cache:** `AppConfig` uses Spring's `ConcurrentMapCacheManager` for `rentalSearches` without a TTL expiration (`marketBaselines` cache is declared but not yet wired). Replacing it with a TTL-bounded Caffeine or Redis cache is a planned improvement.
+- **No User Authentication or Cloud Profile Sync:** There is no login/JWT layer; saved listings, favorite localities, and feedback ratings persist solely in browser `localStorage`.
+- **Single-Record Comparable Median Gap:** `comparableMedianRent` is computed and returned on live `/api/rentals/search` responses, but is not yet stored as a column in `rental_listings`, so individual `/api/v1/rentals/{id}` lookups return `comparableMedianRent: null`.
+- **Rate-Limit Filter Scope:** `RateLimitingFilter` throttles AI Advisor, Search, Market Comparison, Database lookups, and Health endpoints, while `/api/v1/finance/budget/*`, `/api/v1/finance/affordability/*`, and `/api/v1/finance/stress-test` do not currently pass through a tier in `mapUriToTier()`.
+- **Stubbed OpenAI Provider:** `OpenAiLlmProvider` is a placeholder stub demonstrating multi-provider extensibility (`LlmProvider`) and is not wired as an active runtime provider.
+- **No ML Regression Yet:** Fair-rent benchmarking currently relies on statistical medians and Tukey IQR corridors rather than a trained multivariate/hedonic regression model accounting for building age, floor level, or transit distance.

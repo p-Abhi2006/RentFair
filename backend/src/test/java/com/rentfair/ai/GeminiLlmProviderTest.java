@@ -30,7 +30,7 @@ class GeminiLlmProviderTest {
         properties = new GeminiProperties();
         properties.setApiKey("test-gemini-key-12345");
         properties.setBaseUrl("https://generativelanguage.googleapis.com/v1beta/models");
-        properties.setModel("gemini-1.5-flash");
+        properties.setModel("gemini-3.8-flash");
         properties.setTimeoutSeconds(5);
 
         objectMapper = new ObjectMapper();
@@ -63,7 +63,7 @@ class GeminiLlmProviderTest {
             }
             """;
 
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=test-gemini-key-12345"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=test-gemini-key-12345"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andRespond(withSuccess(mockResponse, MediaType.APPLICATION_JSON));
@@ -77,7 +77,7 @@ class GeminiLlmProviderTest {
         assertTrue(response.isSuccess());
         assertEquals("The lease is financially viable with comfortable cash flow margin.", response.getContent());
         assertEquals("GEMINI", response.getProviderName());
-        assertEquals("gemini-1.5-flash", response.getModelName());
+        assertEquals("gemini-3.8-flash", response.getModelName());
     }
 
     @Test
@@ -97,7 +97,7 @@ class GeminiLlmProviderTest {
     @Test
     @DisplayName("Handles HTTP 429 quota exhaustion gracefully")
     void testQuotaExceededFailure() {
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=test-gemini-key-12345"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=test-gemini-key-12345"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -116,7 +116,7 @@ class GeminiLlmProviderTest {
     @Test
     @DisplayName("Handles HTTP 401/403 authorization failures safely")
     void testAuthorizationFailure() {
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=test-gemini-key-12345"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=test-gemini-key-12345"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -135,7 +135,7 @@ class GeminiLlmProviderTest {
     @Test
     @DisplayName("Handles HTTP 500 server error safely")
     void testServerErrorFailure() {
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=test-gemini-key-12345"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=test-gemini-key-12345"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withServerError()
                         .contentType(MediaType.APPLICATION_JSON)
@@ -160,7 +160,7 @@ class GeminiLlmProviderTest {
             }
             """;
 
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=test-gemini-key-12345"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=test-gemini-key-12345"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(malformedResponse, MediaType.APPLICATION_JSON));
 

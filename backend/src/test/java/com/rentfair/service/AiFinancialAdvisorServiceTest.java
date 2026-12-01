@@ -71,7 +71,7 @@ class AiFinancialAdvisorServiceTest {
         when(mockLlmProvider.generateCompletion(any(LlmCompletionRequest.class)))
                 .thenReturn(LlmCompletionResponse.success(
                         "Detailed AI diagnosis: Lease is moderate risk with stable cash flow.",
-                        "gemini-1.5-flash",
+                        "gemini-3.8-flash",
                         "GEMINI",
                         350
                 ));
@@ -81,7 +81,7 @@ class AiFinancialAdvisorServiceTest {
 
         assertNotNull(response);
         assertEquals("GEMINI_AI", response.getProvenance());
-        assertEquals("gemini-1.5-flash", response.getModelName());
+        assertEquals("gemini-3.8-flash", response.getModelName());
         assertTrue(response.getDiagnosisSummary().contains("Detailed AI diagnosis"));
         assertNotNull(response.getCalculationReferences());
         assertEquals(new BigDecimal("95000.00"), response.getCalculationReferences().getMonthlyIncome());
@@ -110,7 +110,7 @@ class AiFinancialAdvisorServiceTest {
         when(mockLlmProvider.generateCompletion(any(LlmCompletionRequest.class)))
                 .thenReturn(LlmCompletionResponse.failure(
                         "Gemini API rate limit or quota exceeded (HTTP 429).",
-                        "gemini-1.5-flash",
+                        "gemini-3.8-flash",
                         "GEMINI",
                         120
                 ));
@@ -142,7 +142,7 @@ class AiFinancialAdvisorServiceTest {
         when(mockLlmProvider.generateCompletion(captor.capture()))
                 .thenReturn(LlmCompletionResponse.success(
                         "You can comfortably afford this rent because your remaining disposable income is ₹24,500.",
-                        "gemini-1.5-flash",
+                        "gemini-3.8-flash",
                         "GEMINI",
                         200
                 ));
@@ -157,7 +157,7 @@ class AiFinancialAdvisorServiceTest {
 
         assertNotNull(response);
         assertEquals("GEMINI_AI", response.getProvenance());
-        assertEquals("gemini-1.5-flash", response.getModelName());
+        assertEquals("gemini-3.8-flash", response.getModelName());
         assertTrue(response.getAnswer().contains("₹24,500"));
 
         // Verify the prompt sent to LLM contains the verified financial context

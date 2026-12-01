@@ -212,6 +212,9 @@ public class GeminiLlmProvider implements LlmProvider {
                 if (contentParts.isArray() && !contentParts.isEmpty()) {
                     StringBuilder sb = new StringBuilder();
                     for (JsonNode part : contentParts) {
+                        if (part.path("thought").asBoolean(false)) {
+                            continue;
+                        }
                         String text = part.path("text").asText("");
                         sb.append(text);
                     }

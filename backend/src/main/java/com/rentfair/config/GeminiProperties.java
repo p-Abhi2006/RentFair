@@ -13,7 +13,7 @@ public class GeminiProperties {
 
     private String apiKey;
     private String baseUrl = "https://generativelanguage.googleapis.com/v1beta/models";
-    private String model = "gemini-1.5-flash";
+    private String model = "gemini-3.8-flash";
     private int timeoutSeconds = 15;
     private double temperature = 0.2;
     private int maxOutputTokens = 1024;
@@ -43,7 +43,7 @@ public class GeminiProperties {
     }
 
     public void setModel(String model) {
-        this.model = model != null && !model.trim().isEmpty() ? model : "gemini-1.5-flash";
+        this.model = model != null && !model.trim().isEmpty() ? model : "gemini-3.8-flash";
     }
 
     public int getTimeoutSeconds() {

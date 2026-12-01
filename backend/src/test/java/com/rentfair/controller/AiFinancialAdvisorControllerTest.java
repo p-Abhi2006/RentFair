@@ -73,7 +73,7 @@ class AiFinancialAdvisorControllerTest {
         when(geminiLlmProvider.generateCompletion(any(LlmCompletionRequest.class)))
                 .thenReturn(LlmCompletionResponse.success(
                         "Excellent financial fit for Kanakapura Road with manageable lease escalation risks.",
-                        "gemini-1.5-flash",
+                        "gemini-3.8-flash",
                         "GEMINI",
                         150L
                 ));
@@ -134,7 +134,7 @@ class AiFinancialAdvisorControllerTest {
         when(geminiLlmProvider.generateCompletion(any(LlmCompletionRequest.class)))
                 .thenReturn(LlmCompletionResponse.success(
                         "Based on your monthly rent of Rs 28,000 against Rs 100,000 income, your rent is 28.0% of your income.",
-                        "gemini-1.5-flash",
+                        "gemini-3.8-flash",
                         "GEMINI",
                         120L
                 ));

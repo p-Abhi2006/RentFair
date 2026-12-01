@@ -8,4 +8,8 @@ target/
 .env.*
 !.env.example
 !.env.production.example
+application-local.properties
+**/application-local.properties
+logs/
+*.log
 backend/src/main/resources/static/
