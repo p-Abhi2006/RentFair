@@ -2,6 +2,8 @@
 
 A rental price fairness and affordability platform with deterministic financial calculations and an AI advisor.
 
+Built for the SerpApi India Hackathon and extended for Arthaton 2026 (AI for Finance).
+
 ---
 
 ## Why This Project
@@ -124,7 +126,7 @@ npm run dev
 
 *(On Windows PowerShell if script execution policy restricts `npm.ps1`, run `npm.cmd install` and `npm.cmd run dev`.)*
 
-Open `http://localhost:3000` in your browser. Note that the frontend also provides a built-in **Explore Demo Dataset** mode on the landing page for offline walkthroughs without live SerpApi credits.
+Open `http://localhost:3000` in your browser. If port 3000 is busy, Vite picks another port (e.g. 3001). Add it to `CORS_ALLOWED_ORIGINS` in `.env` and restart the backend. Note that the frontend also provides a built-in **Explore Demo Dataset** mode on the landing page for offline walkthroughs without live SerpApi credits.
 
 ---
 
@@ -226,6 +228,7 @@ RentFair/
 
 ## Honest Limitations & Future Work
 
+- **Gemini availability:** The free tier returns occasional 503/429 errors under load. `GeminiLlmProvider` retries transient errors twice (1s, 2s), then the rule-based advisor takes over.
 - **Snippet-Level Rental Parsing:** Because SerpApi returns Google Search organic snippets (`~150–300` characters) rather than full portal detail pages, carpet area (`carpetAreaSqft`) and deposit amounts are sometimes absent (`PARTIAL` extraction status). RentFair preserves `null` instead of fabricating values.
 - **Unbounded Search Cache:** `AppConfig` uses Spring's `ConcurrentMapCacheManager` for `rentalSearches` without a TTL expiration (`marketBaselines` cache is declared but not yet wired). Replacing it with a TTL-bounded Caffeine or Redis cache is a planned improvement.
 - **No User Authentication or Cloud Profile Sync:** There is no login/JWT layer; saved listings, favorite localities, and feedback ratings persist solely in browser `localStorage`.

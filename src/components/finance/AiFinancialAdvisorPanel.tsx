@@ -258,7 +258,7 @@ export const AiFinancialAdvisorPanel: React.FC<AiFinancialAdvisorPanelProps> = (
                 Verifiable Arithmetic Proof & Grounding References
               </span>
               <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-rf-teal/10 text-rf-teal border border-rf-teal/30">
-                Zero AI Hallucination
+                Deterministic Math
               </span>
             </div>
             {showCalculationProof ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
