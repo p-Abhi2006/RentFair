@@ -11,15 +11,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.ConnectException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Concrete {@link LlmProvider} for Google Gemini models via Spring 6.1 {@link RestClient}.
@@ -31,15 +36,18 @@ public class GeminiLlmProvider implements LlmProvider {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiLlmProvider.class);
     private static final String PROVIDER_NAME = "GEMINI";
+    private static final long[] DEFAULT_RETRY_DELAYS_MS = new long[]{1000L, 2000L};
 
     private final GeminiProperties properties;
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final long[] retryDelaysMs;
 
     @Autowired
     public GeminiLlmProvider(GeminiProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.retryDelaysMs = DEFAULT_RETRY_DELAYS_MS;
 
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         int timeout = properties.getTimeoutSeconds() > 0 ? properties.getTimeoutSeconds() : 15;
@@ -52,9 +60,14 @@ public class GeminiLlmProvider implements LlmProvider {
     }
 
     public GeminiLlmProvider(RestClient restClient, GeminiProperties properties, ObjectMapper objectMapper) {
+        this(restClient, properties, objectMapper, DEFAULT_RETRY_DELAYS_MS);
+    }
+
+    public GeminiLlmProvider(RestClient restClient, GeminiProperties properties, ObjectMapper objectMapper, long[] retryDelaysMs) {
         this.restClient = restClient;
         this.properties = properties;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.retryDelaysMs = retryDelaysMs != null ? retryDelaysMs.clone() : DEFAULT_RETRY_DELAYS_MS;
     }
 
     @Override
@@ -88,75 +101,175 @@ public class GeminiLlmProvider implements LlmProvider {
         }
 
         long start = System.currentTimeMillis();
-        try {
-            Map<String, Object> payload = buildGeminiPayload(request);
+        Map<String, Object> payload = buildGeminiPayload(request);
+        String uri = UriComponentsBuilder.fromHttpUrl(properties.getBaseUrl())
+                .pathSegment(properties.getModel() + ":generateContent")
+                .queryParam("key", properties.getApiKey())
+                .build()
+                .toUriString();
 
-            String uri = UriComponentsBuilder.fromHttpUrl(properties.getBaseUrl())
-                    .pathSegment(properties.getModel() + ":generateContent")
-                    .queryParam("key", properties.getApiKey())
-                    .build()
-                    .toUriString();
+        int maxAttempts = 1 + retryDelaysMs.length;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                ResponseEntity<byte[]> responseEntity = executeSingleRequest(uri, payload);
+                int statusCode = responseEntity.getStatusCode().value();
+                byte[] rawBytes = responseEntity.getBody();
+                String rawResponse = rawBytes != null ? new String(rawBytes, StandardCharsets.UTF_8) : "";
+                long latency = System.currentTimeMillis() - start;
+                String text = parseGeminiResponseText(rawResponse, statusCode);
 
-            String rawResponse = restClient.post()
-                    .uri(uri)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    .retrieve()
-                    .onStatus(HttpStatusCode::isError, (req, resp) -> {
-                        int status = resp.getStatusCode().value();
-                        String body = new String(resp.getBody().readAllBytes(), StandardCharsets.UTF_8);
-                        if (status == 429) {
-                            throw new GeminiApiException("Gemini API rate limit or quota exceeded (HTTP 429).", 429);
-                        } else if (status == 401 || status == 403) {
-                            throw new GeminiApiException("Gemini API authorization failed (HTTP " + status + "). Check server API key configuration.", status);
-                        } else if (status == 400) {
-                            throw new GeminiApiException("Gemini API rejected request payload (HTTP 400): " + sanitizeErrorBody(body), 400);
-                        } else {
-                            throw new GeminiApiException("Gemini service error (HTTP " + status + "): " + sanitizeErrorBody(body), status);
-                        }
-                    })
-                    .body(String.class);
+                if (text == null || text.trim().isEmpty()) {
+                    log.warn("Gemini model '{}' returned an unparseable or empty candidate text response (HTTP {}, latency: {} ms): body='{}'",
+                            properties.getModel(), statusCode, latency, sanitizeBodyPreview(rawResponse));
+                    return LlmCompletionResponse.failure(
+                            "Empty response text returned from Gemini model.",
+                            properties.getModel(),
+                            PROVIDER_NAME,
+                            latency
+                    );
+                }
 
-            long latency = System.currentTimeMillis() - start;
-            String text = parseGeminiResponseText(rawResponse);
+                return LlmCompletionResponse.success(text.trim(), properties.getModel(), PROVIDER_NAME, latency);
 
-            if (text == null || text.trim().isEmpty()) {
-                log.warn("Gemini model '{}' returned an empty candidate text response (latency: {} ms)",
-                        properties.getModel(), latency);
+            } catch (GeminiApiException e) {
+                if (isRetryableStatus(e.getStatusCode()) && attempt < maxAttempts) {
+                    long delayMs = retryDelaysMs[attempt - 1];
+                    log.warn("Gemini API returned transient HTTP {} (attempt {}/{}). Retrying in {} ms...",
+                            e.getStatusCode(), attempt, maxAttempts, delayMs);
+                    if (!sleepBeforeRetry(delayMs)) {
+                        long latency = System.currentTimeMillis() - start;
+                        return LlmCompletionResponse.failure(
+                                "Gemini retry interrupted after HTTP " + e.getStatusCode() + ".",
+                                properties.getModel(),
+                                PROVIDER_NAME,
+                                latency
+                        );
+                    }
+                    continue;
+                }
+
+                long latency = System.currentTimeMillis() - start;
+                log.warn("Gemini API error (HTTP {}): {} [latency: {} ms]", e.getStatusCode(), sanitizeKey(e.getMessage()), latency);
+                return LlmCompletionResponse.failure(sanitizeKey(e.getMessage()), properties.getModel(), PROVIDER_NAME, latency);
+
+            } catch (ResourceAccessException e) {
+                String safeError = sanitizeKey(e.getMessage());
+                if (isRetryableNetworkException(e) && attempt < maxAttempts) {
+                    long delayMs = retryDelaysMs[attempt - 1];
+                    log.warn("Gemini API transient network error (attempt {}/{}): {}. Retrying in {} ms...",
+                            attempt, maxAttempts, safeError, delayMs);
+                    if (!sleepBeforeRetry(delayMs)) {
+                        long latency = System.currentTimeMillis() - start;
+                        return LlmCompletionResponse.failure(
+                                "Gemini retry interrupted after network error: " + safeError,
+                                properties.getModel(),
+                                PROVIDER_NAME,
+                                latency
+                        );
+                    }
+                    continue;
+                }
+
+                long latency = System.currentTimeMillis() - start;
+                log.warn("Gemini API connection timeout or network failure after {} ms: {}", latency, safeError);
+                String failureMsg = isTimeoutException(e)
+                        ? "Gemini API request timed out after " + properties.getTimeoutSeconds() + " seconds."
+                        : "Gemini API network failure: " + safeError;
                 return LlmCompletionResponse.failure(
-                        "Empty response text returned from Gemini model.",
+                        failureMsg,
+                        properties.getModel(),
+                        PROVIDER_NAME,
+                        latency
+                );
+
+            } catch (Exception e) {
+                long latency = System.currentTimeMillis() - start;
+                String safeError = sanitizeKey(e.getMessage());
+                log.error("Unexpected error communicating with Gemini provider after {} ms: {}", latency, safeError);
+                return LlmCompletionResponse.failure(
+                        "Gemini communication failure: " + safeError,
                         properties.getModel(),
                         PROVIDER_NAME,
                         latency
                 );
             }
+        }
 
-            return LlmCompletionResponse.success(text.trim(), properties.getModel(), PROVIDER_NAME, latency);
+        long latency = System.currentTimeMillis() - start;
+        return LlmCompletionResponse.failure("Gemini retry attempts exhausted.", properties.getModel(), PROVIDER_NAME, latency);
+    }
 
-        } catch (GeminiApiException e) {
-            long latency = System.currentTimeMillis() - start;
-            log.warn("Gemini API error (HTTP {}): {} [latency: {} ms]", e.getStatusCode(), e.getMessage(), latency);
-            return LlmCompletionResponse.failure(e.getMessage(), properties.getModel(), PROVIDER_NAME, latency);
+    private ResponseEntity<byte[]> executeSingleRequest(String uri, Map<String, Object> payload) {
+        return restClient.post()
+                .uri(uri)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(payload)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (req, resp) -> {
+                    int status = resp.getStatusCode().value();
+                    String body = new String(resp.getBody().readAllBytes(), StandardCharsets.UTF_8);
+                    if (status == 429) {
+                        throw new GeminiApiException("Gemini API rate limit or quota exceeded (HTTP 429).", 429);
+                    } else if (status == 401 || status == 403) {
+                        throw new GeminiApiException("Gemini API authorization failed (HTTP " + status + "). Check server API key configuration.", status);
+                    } else if (status == 400) {
+                        throw new GeminiApiException("Gemini API rejected request payload (HTTP 400): " + sanitizeBodyPreview(body), 400);
+                    } else {
+                        throw new GeminiApiException("Gemini service error (HTTP " + status + "): " + sanitizeBodyPreview(body), status);
+                    }
+                })
+                .toEntity(byte[].class);
+    }
 
-        } catch (ResourceAccessException e) {
-            long latency = System.currentTimeMillis() - start;
-            log.warn("Gemini API connection timeout or network failure after {} ms: {}", latency, e.getMessage());
-            return LlmCompletionResponse.failure(
-                    "Gemini API request timed out after " + properties.getTimeoutSeconds() + " seconds.",
-                    properties.getModel(),
-                    PROVIDER_NAME,
-                    latency
-            );
+    private boolean isRetryableStatus(int statusCode) {
+        return statusCode == 503 || statusCode == 429;
+    }
 
-        } catch (Exception e) {
-            long latency = System.currentTimeMillis() - start;
-            log.error("Unexpected error communicating with Gemini provider after {} ms: {}", latency, e.getMessage());
-            return LlmCompletionResponse.failure(
-                    "Gemini communication failure: " + e.getMessage(),
-                    properties.getModel(),
-                    PROVIDER_NAME,
-                    latency
-            );
+    private boolean isRetryableNetworkException(Throwable t) {
+        Throwable current = t;
+        while (current != null) {
+            if (current instanceof SocketTimeoutException || current instanceof TimeoutException) {
+                return true;
+            }
+            if (current instanceof SocketException && !(current instanceof ConnectException)) {
+                return true;
+            }
+            String msg = current.getMessage() != null ? current.getMessage().toLowerCase(Locale.ROOT) : "";
+            if (msg.contains("connection reset") || msg.contains("read timed out")
+                    || msg.contains("timed out") || msg.contains("timeout")) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private boolean isTimeoutException(Throwable t) {
+        Throwable current = t;
+        while (current != null) {
+            if (current instanceof SocketTimeoutException || current instanceof TimeoutException) {
+                return true;
+            }
+            String msg = current.getMessage() != null ? current.getMessage().toLowerCase(Locale.ROOT) : "";
+            if (msg.contains("timed out") || msg.contains("timeout")) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private boolean sleepBeforeRetry(long delayMs) {
+        if (delayMs <= 0) {
+            return true;
+        }
+        try {
+            Thread.sleep(delayMs);
+            return true;
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -199,7 +312,7 @@ public class GeminiLlmProvider implements LlmProvider {
         return payload;
     }
 
-    private String parseGeminiResponseText(String rawJson) {
+    private String parseGeminiResponseText(String rawJson, int statusCode) {
         if (rawJson == null || rawJson.trim().isEmpty()) {
             return null;
         }
@@ -222,17 +335,29 @@ public class GeminiLlmProvider implements LlmProvider {
                 }
             }
         } catch (Exception e) {
-            log.warn("Failed to parse Gemini JSON payload: {}", e.getMessage());
+            log.warn("Failed to parse Gemini JSON payload (HTTP {}): body='{}' [error={}]",
+                    statusCode, sanitizeBodyPreview(rawJson), sanitizeKey(e.getMessage()));
         }
         return null;
     }
 
-    private String sanitizeErrorBody(String body) {
+    private String sanitizeBodyPreview(String body) {
         if (body == null || body.trim().isEmpty()) {
             return "No error details returned.";
         }
-        // Limit error body to 200 chars and remove potential sensitive data
-        return body.length() > 200 ? body.substring(0, 200) + "..." : body;
+        String sanitized = sanitizeKey(body);
+        return sanitized.length() > 200 ? sanitized.substring(0, 200) + "..." : sanitized;
+    }
+
+    private String sanitizeKey(String text) {
+        if (text == null) {
+            return "";
+        }
+        String sanitized = text;
+        if (properties != null && properties.getApiKey() != null && !properties.getApiKey().trim().isEmpty()) {
+            sanitized = sanitized.replace(properties.getApiKey(), "***");
+        }
+        return sanitized.replaceAll("(?i)((?:api_)?key=)[^&\\s\"'>]+", "$1***");
     }
 
     public static class GeminiApiException extends RuntimeException {
