@@ -199,4 +199,166 @@ class AiFinancialAdvisorServiceTest {
         assertNotNull(qnaResponse.getAnswer());
         assertTrue(qnaResponse.getAnswer().contains("Liquid savings was not specified"));
     }
+
+    @Test
+    @DisplayName("Activates deterministic fallback cleanly on MAX_TOKENS without altering BigDecimal math")
+    void testFallbackOnGeminiMaxTokensPreservesBigDecimalIntegrity() {
+        com.rentfair.config.GeminiProperties props = new com.rentfair.config.GeminiProperties();
+        props.setApiKey("test-key-for-service");
+        props.setModel("gemini-3.8-flash");
+
+        org.springframework.web.client.RestClient.Builder builder = org.springframework.web.client.RestClient.builder();
+        org.springframework.test.web.client.MockRestServiceServer server =
+                org.springframework.test.web.client.MockRestServiceServer.bindTo(builder).build();
+
+        com.rentfair.ai.provider.GeminiLlmProvider realProvider =
+                new com.rentfair.ai.provider.GeminiLlmProvider(builder.build(), props, new com.fasterxml.jackson.databind.ObjectMapper(), new long[]{10L});
+
+        AiFinancialAdvisorService wiredService = new AiFinancialAdvisorService(
+                affordabilityService,
+                stressTestService,
+                realProvider,
+                fallbackAdvisorService
+        );
+
+        String maxTokensBody = """
+            {
+              "candidates": [
+                {
+                  "content": { "parts": [ { "text": "Truncated text" } ] },
+                  "finishReason": "MAX_TOKENS"
+                }
+              ]
+            }
+            """;
+
+        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
+                        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.header("x-goog-api-key", "test-key-for-service"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                        maxTokensBody, org.springframework.http.MediaType.APPLICATION_JSON));
+
+        AiDiagnosisResponseDto response = wiredService.generateDiagnosis(
+                new AiDiagnosisRequestDto(createProperty(), createUser())
+        );
+
+        server.verify();
+        assertEquals("RULE_BASED_FALLBACK", response.getProvenance());
+        assertEquals("RentFair Deterministic Rules Engine v2.0", response.getModelName());
+        assertEquals(new BigDecimal("95000.00"), response.getCalculationReferences().getMonthlyIncome());
+        assertEquals(new BigDecimal("28000.00"), response.getCalculationReferences().getMonthlyRent());
+        assertEquals(new BigDecimal("35500.00"), response.getCalculationReferences().getTotalHousingOutflow());
+    }
+
+    @Test
+    @DisplayName("Q&A prompt includes complete tenant financial context and distinguishes deterministic calculations")
+    void testQnaPromptIncludesCompleteTenantFinancialContext() {
+        when(mockLlmProvider.isAvailable()).thenReturn(true);
+
+        ArgumentCaptor<LlmCompletionRequest> captor = ArgumentCaptor.forClass(LlmCompletionRequest.class);
+        when(mockLlmProvider.generateCompletion(captor.capture()))
+                .thenReturn(LlmCompletionResponse.success(
+                        "You still preserve ₹24,500 disposable income after ₹35,500 housing outflow.",
+                        "gemini-3.5-flash-lite",
+                        "GEMINI",
+                        150
+                ));
+
+        AiQnaResponseDto response = advisorService.answerQuestion(
+                new AiQnaRequestDto(createProperty(), createUser(), "Will I hit my savings target?")
+        );
+
+        assertEquals("GEMINI_AI", response.getProvenance());
+        assertEquals("gemini-3.5-flash-lite", response.getModelName());
+
+        String prompt = captor.getValue().getUserPrompt();
+        assertTrue(prompt.contains("Deterministic Java BigDecimal calculations (authoritative; do not recalculate or override):"));
+        assertTrue(prompt.contains("Monthly Net Income: ₹95000.00"));
+        assertTrue(prompt.contains("Non-Housing Living Expenses: ₹35000.00"));
+        assertTrue(prompt.contains("Monthly Savings Target: ₹20000.00"));
+        assertTrue(prompt.contains("Current Liquid Savings: ₹200000.00"));
+        assertTrue(prompt.contains("Monthly Rent: ₹28000.00"));
+        assertTrue(prompt.contains("Total Housing Outflow: ₹35500.00"));
+        assertTrue(prompt.contains("Remaining Disposable Cash: ₹24500.00/month"));
+        assertTrue(prompt.contains("Total Move-in Cost: ₹117000.00"));
+        assertTrue(prompt.contains("Post-Move-in Runway:"));
+        assertTrue(prompt.contains("Stress Resilience Grade:"));
+        assertTrue(prompt.contains("Income Shock (-15%) Disposable:"));
+        assertTrue(prompt.contains("Rent Shock (+10%) Disposable:"));
+        assertTrue(prompt.contains("Compound Crisis Disposable:"));
+        assertTrue(prompt.contains("Clearly distinguish verified numbers from your advisory suggestions."));
+    }
+
+    @Test
+    @DisplayName("Q&A prompt handles null optional tenant savings/expenses safely without NullPointerException")
+    void testQnaPromptHandlesMissingOptionalFieldsSafely() {
+        when(mockLlmProvider.isAvailable()).thenReturn(true);
+
+        ArgumentCaptor<LlmCompletionRequest> captor = ArgumentCaptor.forClass(LlmCompletionRequest.class);
+        when(mockLlmProvider.generateCompletion(captor.capture()))
+                .thenReturn(LlmCompletionResponse.success("Response with partial profile.", "gemini-3.5-flash-lite", "GEMINI", 110));
+
+        UserFinancialContextDto minimalUser = new UserFinancialContextDto(
+                new BigDecimal("80000.00"),
+                null,
+                null,
+                null,
+                null
+        );
+
+        AiQnaResponseDto response = assertDoesNotThrow(() -> advisorService.answerQuestion(
+                new AiQnaRequestDto(createProperty(), minimalUser, "How is my monthly margin?")
+        ));
+
+        assertEquals("GEMINI_AI", response.getProvenance());
+        String prompt = captor.getValue().getUserPrompt();
+        assertTrue(prompt.contains("Monthly Net Income: ₹80000.00"));
+        assertTrue(prompt.contains("Current Liquid Savings: Not specified"));
+        assertTrue(prompt.contains("Post-Move-in Runway: N/A"));
+    }
+
+    @Test
+    @DisplayName("Propagates Gemini response modelVersion to provenance badge metadata without mislabeling fallbacks")
+    void testResolvedModelVersionPropagatedToAdvisorResponse() {
+        com.rentfair.config.GeminiProperties props = new com.rentfair.config.GeminiProperties();
+        props.setApiKey("test-key-for-service");
+        props.setModel("gemini-3.8-flash");
+
+        org.springframework.web.client.RestClient.Builder builder = org.springframework.web.client.RestClient.builder();
+        org.springframework.test.web.client.MockRestServiceServer server =
+                org.springframework.test.web.client.MockRestServiceServer.bindTo(builder).build();
+
+        com.rentfair.ai.provider.GeminiLlmProvider realProvider =
+                new com.rentfair.ai.provider.GeminiLlmProvider(builder.build(), props, new com.fasterxml.jackson.databind.ObjectMapper(), new long[]{10L});
+
+        AiFinancialAdvisorService wiredService = new AiFinancialAdvisorService(
+                affordabilityService,
+                stressTestService,
+                realProvider,
+                fallbackAdvisorService
+        );
+
+        String successBody = """
+            {
+              "modelVersion": "gemini-3.5-flash-lite",
+              "candidates": [
+                {
+                  "content": { "parts": [ { "text": "Comfortable monthly housing margin." } ] },
+                  "finishReason": "STOP"
+                }
+              ]
+            }
+            """;
+
+        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
+                        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                        successBody, org.springframework.http.MediaType.APPLICATION_JSON));
+
+        AiDiagnosisResponseDto diag = wiredService.generateDiagnosis(new AiDiagnosisRequestDto(createProperty(), createUser()));
+        server.verify();
+
+        assertEquals("GEMINI_AI", diag.getProvenance());
+        assertEquals("gemini-3.5-flash-lite", diag.getModelName());
+    }
 }

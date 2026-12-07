@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AiDiagnosisResponse } from '../../types/finance';
 import { FinancialProvenanceBadge } from './FinancialProvenanceBadge';
+import { AdvisorFormattedText } from './AdvisorFormattedText';
 import { formatInr } from '../../utils/formatters';
 import {
   ShieldCheck,
@@ -108,8 +109,8 @@ export const AiFinancialAdvisorPanel: React.FC<AiFinancialAdvisorPanelProps> = (
         </div>
 
         {/* Diagnosis Summary Text */}
-        <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 text-sm text-slate-200 leading-relaxed font-sans shadow-inner">
-          {diagnosis.diagnosisSummary}
+        <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 shadow-inner">
+          <AdvisorFormattedText content={diagnosis.diagnosisSummary} />
         </div>
 
         {/* Focus Area Re-query Bar */}

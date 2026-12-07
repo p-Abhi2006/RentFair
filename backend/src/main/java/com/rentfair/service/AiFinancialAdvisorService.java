@@ -33,8 +33,7 @@ public class AiFinancialAdvisorService {
             + "1. Never perform your own arithmetic. Quote the exact numbers and percentages provided in the Verified Financial Context.\n"
             + "2. Never invent figures, external market statistics, or unsupported assumptions.\n"
             + "3. Focus exclusively on tenant affordability, monthly cash flow, capital move-in drain, stress resilience, and practical lease negotiation leverage.\n"
-            + "4. Structure your response into clear sections: [EXECUTIVE VERDICT], [CASH FLOW ANALYSIS], [MOVE-IN CAPITAL DRAIN], "
-            + "[STRESS TEST RESILIENCE], [KEY RISKS], [TACTICAL NEGOTIATION POINTS], [RECOMMENDED ACTION PLAN].";
+            + "4. Write a clear, concise narrative summary covering executive takeaway, cash-flow margin, move-in liquidity impact, stress durability, and negotiation focus. Do not wrap headings in square brackets like [EXECUTIVE VERDICT] or repeat standalone dashboard section titles.";
 
     private static final String SYSTEM_INSTRUCTION_QNA =
             "You are the RentFair 2.0 Certified Housing Financial Advisor. "
@@ -268,23 +267,63 @@ public class AiFinancialAdvisorService {
     ) {
         StringBuilder sb = new StringBuilder();
         sb.append("=== VERIFIED FINANCIAL CONTEXT ===\n");
-        sb.append("Monthly Income: ₹").append(a.getUserProfile().getMonthlyIncome().toPlainString()).append("\n");
-        sb.append("Monthly Rent: ₹").append(a.getProperty().getMonthlyRent().toPlainString()).append("\n");
-        sb.append("Total Housing Outflow: ₹").append(a.getTotalMonthlyHousingOutflow().toPlainString()).append(" (")
-                .append(a.getHousingCostRatio().toPlainString()).append("% of income)\n");
-        sb.append("Total Monthly Expenses: ₹").append(a.getTotalMonthlyExpenses().toPlainString()).append("\n");
-        sb.append("Remaining Disposable Cash: ₹").append(a.getRemainingDisposableCash().toPlainString()).append("/month\n");
-        sb.append("Total Move-in Cost: ₹").append(a.getTotalMoveInCost().toPlainString()).append(" (Deposit: ₹")
-                .append(a.getSecurityDeposit().toPlainString()).append(", Brokerage: ₹").append(a.getBrokerageFee().toPlainString()).append(")\n");
-        sb.append("Post-Move-in Runway: ").append(a.getPostMoveInEmergencyRunwayMonths() != null ? a.getPostMoveInEmergencyRunwayMonths().toPlainString() + " months" : "N/A").append("\n");
-        sb.append("Stress Resilience: ").append(s.getOverallResilienceGrade()).append(" (Compound Disposable: ₹")
-                .append(s.getCompoundCrisisScenario().getStressedDisposableIncome().toPlainString()).append("/mo)\n\n");
+        sb.append("Deterministic Java BigDecimal calculations (authoritative; do not recalculate or override):\n");
+        BigDecimal monthlyIncome = a.getUserProfile() != null ? a.getUserProfile().getMonthlyIncome() : null;
+        BigDecimal monthlyRent = a.getProperty() != null ? a.getProperty().getMonthlyRent() : null;
+
+        sb.append("- Monthly Net Income: ").append(formatCurrency(monthlyIncome, "Not specified")).append("\n");
+        sb.append("- Non-Housing Living Expenses: ").append(formatCurrency(a.getNonHousingLivingExpenses(), "Not specified")).append("\n");
+        sb.append("- Monthly Savings Target: ").append(formatCurrency(a.getMonthlySavingsTarget(), "Not specified")).append("\n");
+        if (a.getMonthlySavingsDelta() != null) {
+            sb.append("- Monthly Savings Target Delta: ₹").append(a.getMonthlySavingsDelta().toPlainString()).append("/month\n");
+        }
+        sb.append("- Current Liquid Savings: ").append(formatCurrency(a.getCurrentLiquidSavings(), "Not specified")).append("\n");
+        sb.append("- Monthly Rent: ").append(formatCurrency(monthlyRent, "Not specified"))
+                .append(a.getRentToIncomeRatio() != null ? " (" + a.getRentToIncomeRatio().toPlainString() + "% of income)" : "")
+                .append("\n");
+        sb.append("- Total Housing Outflow: ").append(formatCurrency(a.getTotalMonthlyHousingOutflow(), "N/A"))
+                .append(a.getHousingCostRatio() != null ? " (" + a.getHousingCostRatio().toPlainString() + "% of income)" : "")
+                .append("\n");
+        sb.append("- Total Monthly Expenses: ").append(formatCurrency(a.getTotalMonthlyExpenses(), "N/A")).append("\n");
+        sb.append("- Remaining Disposable Cash: ").append(formatCurrency(a.getRemainingDisposableCash(), "N/A")).append("/month\n");
+        sb.append("- Total Move-in Cost: ").append(formatCurrency(a.getTotalMoveInCost(), "N/A"))
+                .append(" (Deposit: ").append(formatCurrency(a.getSecurityDeposit(), "N/A"))
+                .append(", Brokerage: ").append(formatCurrency(a.getBrokerageFee(), "N/A"))
+                .append(", Moving/Setup: ").append(formatCurrency(a.getMovingAndSetupCosts(), "N/A")).append(")\n");
+        sb.append("- Liquid Savings Drain %: ").append(a.getMoveInDrainPercentage() != null ? a.getMoveInDrainPercentage().toPlainString() + "%" : "N/A").append("\n");
+        sb.append("- Remaining Savings After Move-in: ").append(formatCurrency(a.getRemainingSavingsAfterMoveIn(), "Not specified")).append("\n");
+        sb.append("- Post-Move-in Runway: ").append(a.getPostMoveInEmergencyRunwayMonths() != null ? a.getPostMoveInEmergencyRunwayMonths().toPlainString() + " months" : "N/A").append("\n");
+
+        if (s != null) {
+            sb.append("- Stress Resilience Grade: ").append(s.getOverallResilienceGrade() != null ? s.getOverallResilienceGrade() : "N/A");
+            if (s.getIncomeShockScenario() != null && s.getIncomeShockScenario().getStressedDisposableIncome() != null) {
+                sb.append(" | Income Shock (-15%) Disposable: ₹").append(s.getIncomeShockScenario().getStressedDisposableIncome().toPlainString()).append("/mo");
+            }
+            if (s.getRentEscalationScenario() != null && s.getRentEscalationScenario().getStressedDisposableIncome() != null) {
+                sb.append(" | Rent Shock (+10%) Disposable: ₹").append(s.getRentEscalationScenario().getStressedDisposableIncome().toPlainString()).append("/mo");
+            }
+            if (s.getCompoundCrisisScenario() != null && s.getCompoundCrisisScenario().getStressedDisposableIncome() != null) {
+                sb.append(" | Compound Crisis Disposable: ₹").append(s.getCompoundCrisisScenario().getStressedDisposableIncome().toPlainString()).append("/mo");
+                if (s.getCompoundCrisisScenario().getEmergencyFundRunwayMonths() != null) {
+                    sb.append(" (Runway: ").append(s.getCompoundCrisisScenario().getEmergencyFundRunwayMonths().toPlainString()).append(" mos)");
+                }
+            }
+            sb.append("\n");
+        } else {
+            sb.append("- Stress Resilience: Unavailable\n");
+        }
+        sb.append("\n");
 
         sb.append("<user_financial_question>\n");
         sb.append(sanitizedQuestion).append("\n");
         sb.append("</user_financial_question>\n\n");
-        sb.append("Answer the question inside <user_financial_question> directly, quoting the relevant verified figures above.");
+        sb.append("Answer the question inside <user_financial_question> directly using the deterministic figures above. "
+                + "Clearly distinguish verified numbers from your advisory suggestions.");
         return sb.toString();
+    }
+
+    private String formatCurrency(BigDecimal amount, String fallback) {
+        return amount != null ? "₹" + amount.toPlainString() : fallback;
     }
 
     private AiDiagnosisResponseDto parseDiagnosisCompletion(

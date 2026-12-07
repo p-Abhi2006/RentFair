@@ -6,6 +6,7 @@ import {
 } from '../../types/finance';
 import { financeService } from '../../services/financeService';
 import { FinancialProvenanceBadge } from './FinancialProvenanceBadge';
+import { AdvisorFormattedText } from './AdvisorFormattedText';
 import {
   Send,
   MessageSquare,
@@ -296,8 +297,8 @@ export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
             {/* Advisor Response */}
             {entry.response && (
               <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-200 leading-relaxed font-sans">
-                  {entry.response.answer}
+                <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800">
+                  <AdvisorFormattedText content={entry.response.answer} compact />
                 </div>
 
                 {/* Key Observations */}
