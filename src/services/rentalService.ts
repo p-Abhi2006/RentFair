@@ -1,61 +1,33 @@
-import {
+import type {
   RentalListing,
   MarketBaseline,
   SearchFilterParams,
   LocationComparisonRequest,
-  LocationComparisonResponse
+  LocationComparisonResponse,
 } from '../types/rental';
+import {
+  ApiConnectionError,
+  ApiRateLimitError,
+  requestJson,
+  resolveApiBaseUrl,
+  type ViteEnvLike,
+} from '../utils/apiClient.ts';
 
 /**
  * ----------------------------------------------------------------------
  * RentFair API Service Layer
  * ----------------------------------------------------------------------
  * Connects the React UI to the live Spring Boot backend.
- * Reads VITE_API_BASE_URL or defaults dynamically to http://localhost:8080.
+ * Reads VITE_API_BASE_URL or defaults dynamically to http://localhost:8080 in dev.
  * Never exposes SerpApi secrets to the browser.
  * Does not fall back to mock data on search errors or network failures.
  * ----------------------------------------------------------------------
  */
 
-const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL;
-export const API_BASE_URL: string =
-  configuredBaseUrl !== undefined && configuredBaseUrl !== ''
-    ? configuredBaseUrl
-    : (import.meta.env.DEV ? 'http://localhost:8080' : '');
+const runtimeEnv = (import.meta as ImportMeta & { env?: ViteEnvLike }).env;
+export const API_BASE_URL: string = resolveApiBaseUrl(runtimeEnv);
 
-export class ApiConnectionError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ApiConnectionError';
-  }
-}
-
-export class ApiRateLimitError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ApiRateLimitError';
-  }
-}
-
-interface BackendErrorPayload {
-  status?: number;
-  error?: string;
-  message?: string;
-  path?: string;
-  details?: string[];
-}
-
-function formatBackendErrorMessage(errorJson: BackendErrorPayload | null, fallbackText: string): string {
-  if (!errorJson) return fallbackText;
-  const mainMsg = errorJson.message || fallbackText;
-  if (Array.isArray(errorJson.details) && errorJson.details.length > 0) {
-    const detailsStr = errorJson.details.filter(Boolean).join('; ');
-    if (detailsStr) {
-      return `${mainMsg} (${detailsStr})`;
-    }
-  }
-  return mainMsg;
-}
+export { ApiConnectionError, ApiRateLimitError };
 
 export const rentalService = {
   /**
@@ -76,32 +48,16 @@ export const rentalService = {
     if (params.maxArea) queryParams.set('maxArea', params.maxArea.toString());
     if (params.sortBy) queryParams.set('sortBy', params.sortBy);
 
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE_URL}/api/rentals/search?${queryParams.toString()}`, {
-        signal: options?.signal,
-      });
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+    return requestJson<RentalListing[]>(
+      `/api/rentals/search?${queryParams.toString()}`,
+      { signal: options?.signal },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot backend',
+        errorPrefix: 'Spring Boot backend error',
+        rateLimitContext: 'Search rate limit reached',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to Spring Boot backend at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      if (response.status === 429) {
-        throw new ApiRateLimitError(
-          'SerpApi search limit reached. Please check your SerpApi account quota or try again later.'
-        );
-      }
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = formatBackendErrorMessage(errorJson, response.statusText);
-      throw new Error(`Spring Boot backend error (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
+    );
   },
 
   /**
@@ -116,64 +72,55 @@ export const rentalService = {
     if (locality) queryParams.set('locality', locality);
     if (bhk != null && bhk > 0) queryParams.set('bhk', bhk.toString());
 
-    let response: Response;
-    try {
-      response = await fetch(
-        `${API_BASE_URL}/api/v1/market-baseline?${queryParams.toString()}`,
-        {
-          signal: options?.signal,
-        }
-      );
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+    return requestJson<MarketBaseline>(
+      `/api/v1/market-baseline?${queryParams.toString()}`,
+      { signal: options?.signal },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot backend',
+        errorPrefix: 'Failed to fetch market baseline',
+        rateLimitContext: 'Market baseline rate limit reached',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to Spring Boot backend at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      if (response.status === 429) {
-        throw new ApiRateLimitError(
-          'SerpApi search limit reached. Please check your SerpApi account quota or try again later.'
-        );
-      }
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = formatBackendErrorMessage(errorJson, response.statusText);
-      throw new Error(`Failed to fetch market baseline (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
+    );
   },
 
   /**
    * Fetch single listing detail
    */
-  async getListingById(id: string): Promise<RentalListing | undefined> {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/rentals/${encodeURIComponent(id)}`);
-      if (!response.ok) return undefined;
-      return await response.json();
-    } catch (e) {
-      return undefined;
-    }
+  async getListingById(
+    id: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<RentalListing | undefined> {
+    return requestJson<RentalListing>(
+      `/api/v1/rentals/${encodeURIComponent(id)}`,
+      { signal: options?.signal },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot backend',
+        errorPrefix: 'Failed to fetch listing detail',
+        rateLimitContext: 'Listing detail rate limit reached',
+      }
+    );
   },
 
   /**
    * Fetch listings for comparison
    */
-  async getComparisonListings(ids: string[]): Promise<RentalListing[]> {
+  async getComparisonListings(
+    ids: string[],
+    options?: { signal?: AbortSignal }
+  ): Promise<RentalListing[]> {
     if (ids.length === 0) return [];
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/rentals/compare?ids=${encodeURIComponent(ids.join(','))}`);
-      if (!response.ok) throw new Error('Comparison request failed');
-      return await response.json();
-    } catch (networkError: any) {
-      throw new ApiConnectionError(
-        `Cannot connect to Spring Boot backend at ${API_BASE_URL} for comparison data.`
-      );
-    }
+    return requestJson<RentalListing[]>(
+      `/api/v1/rentals/compare?ids=${encodeURIComponent(ids.join(','))}`,
+      { signal: options?.signal },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot backend',
+        errorPrefix: 'Comparison request failed',
+        rateLimitContext: 'Comparison rate limit reached',
+      }
+    );
   },
 
   /**
@@ -183,36 +130,22 @@ export const rentalService = {
     request: LocationComparisonRequest,
     options?: { signal?: AbortSignal }
   ): Promise<LocationComparisonResponse> {
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE_URL}/api/v1/market-comparison`, {
+    return requestJson<LocationComparisonResponse>(
+      '/api/v1/market-comparison',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(request),
         signal: options?.signal,
-      });
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+      },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot backend',
+        errorPrefix: 'Market comparison failed',
+        rateLimitContext: 'Market comparison rate limit exceeded',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to Spring Boot backend at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      if (response.status === 429) {
-        throw new ApiRateLimitError(
-          'SerpApi search limit reached. Please check your SerpApi account quota or try again later.'
-        );
-      }
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = formatBackendErrorMessage(errorJson, response.statusText);
-      throw new Error(`Market comparison failed (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
-  }
+    );
+  },
 };

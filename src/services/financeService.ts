@@ -1,5 +1,6 @@
-import { API_BASE_URL, ApiConnectionError, ApiRateLimitError } from './rentalService';
-import {
+import { API_BASE_URL } from './rentalService.ts';
+import { requestJson } from '../utils/apiClient.ts';
+import type {
   HousingBudgetRequest,
   HousingBudgetResponse,
   SingleAffordabilityRequest,
@@ -63,32 +64,24 @@ export const financeService = {
     request: HousingBudgetRequest,
     options?: { signal?: AbortSignal }
   ): Promise<HousingBudgetResponse> {
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE_URL}/api/v1/finance/budget/calculate`, {
+    return requestJson<HousingBudgetResponse>(
+      '/api/v1/finance/budget/calculate',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(request),
         signal: options?.signal,
-      });
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+      },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot financial calculation engine',
+        errorPrefix: 'Spring Boot financial engine error',
+        fallbackErrorText: 'Budget calculation failed',
+        rateLimitContext: 'Housing budget rate limit exceeded',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to Spring Boot financial calculation engine at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = errorJson?.message || response.statusText || 'Budget calculation failed';
-      throw new Error(`Spring Boot financial engine error (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
+    );
   },
 
   /**
@@ -98,32 +91,24 @@ export const financeService = {
     request: SingleAffordabilityRequest,
     options?: { signal?: AbortSignal }
   ): Promise<SingleAffordabilityResponse> {
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE_URL}/api/v1/finance/affordability/evaluate`, {
+    return requestJson<SingleAffordabilityResponse>(
+      '/api/v1/finance/affordability/evaluate',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(request),
         signal: options?.signal,
-      });
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+      },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot affordability engine',
+        errorPrefix: 'Spring Boot affordability engine error',
+        fallbackErrorText: 'Affordability evaluation failed',
+        rateLimitContext: 'Affordability rate limit exceeded',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to Spring Boot affordability engine at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = errorJson?.message || response.statusText || 'Affordability evaluation failed';
-      throw new Error(`Spring Boot affordability engine error (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
+    );
   },
 
   /**
@@ -133,32 +118,24 @@ export const financeService = {
     request: MultiPropertyComparisonRequest,
     options?: { signal?: AbortSignal }
   ): Promise<MultiPropertyComparisonResponse> {
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE_URL}/api/v1/finance/affordability/compare`, {
+    return requestJson<MultiPropertyComparisonResponse>(
+      '/api/v1/finance/affordability/compare',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(request),
         signal: options?.signal,
-      });
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+      },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot affordability comparison engine',
+        errorPrefix: 'Spring Boot comparison engine error',
+        fallbackErrorText: 'Property comparison failed',
+        rateLimitContext: 'Property comparison rate limit exceeded',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to Spring Boot affordability comparison engine at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = errorJson?.message || response.statusText || 'Property comparison failed';
-      throw new Error(`Spring Boot comparison engine error (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
+    );
   },
 
   /**
@@ -168,36 +145,24 @@ export const financeService = {
     request: HousingStressTestRequest,
     options?: { signal?: AbortSignal }
   ): Promise<HousingStressTestResponse> {
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE_URL}/api/v1/finance/stress-test`, {
+    return requestJson<HousingStressTestResponse>(
+      '/api/v1/finance/stress-test',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(request),
         signal: options?.signal,
-      });
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+      },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'Spring Boot stress testing engine',
+        errorPrefix: 'Spring Boot stress test engine error',
+        fallbackErrorText: 'Stress test simulation failed',
+        rateLimitContext: 'Stress testing rate limit exceeded',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to Spring Boot stress testing engine at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      if (response.status === 429) {
-        const retryAfter = response.headers.get('Retry-After') || '60';
-        throw new ApiRateLimitError(`Stress testing rate limit exceeded. Please wait ${retryAfter}s before retrying.`);
-      }
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = errorJson?.message || response.statusText || 'Stress test simulation failed';
-      throw new Error(`Spring Boot stress test engine error (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
+    );
   },
 
   /**
@@ -207,36 +172,24 @@ export const financeService = {
     request: AiDiagnosisRequest,
     options?: { signal?: AbortSignal }
   ): Promise<AiDiagnosisResponse> {
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE_URL}/api/v1/finance/advisor/diagnose`, {
+    return requestJson<AiDiagnosisResponse>(
+      '/api/v1/finance/advisor/diagnose',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(request),
         signal: options?.signal,
-      });
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+      },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'AI Financial Advisor service',
+        errorPrefix: 'AI Advisor error',
+        fallbackErrorText: 'AI Financial diagnosis failed',
+        rateLimitContext: 'AI Advisor rate limit reached (10 queries/min)',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to AI Financial Advisor service at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      if (response.status === 429) {
-        const retryAfter = response.headers.get('Retry-After') || '60';
-        throw new ApiRateLimitError(`AI Advisor rate limit reached (10 queries/min). Please wait ${retryAfter}s before retrying.`);
-      }
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = errorJson?.message || response.statusText || 'AI Financial diagnosis failed';
-      throw new Error(`AI Advisor error (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
+    );
   },
 
   /**
@@ -246,36 +199,24 @@ export const financeService = {
     request: AiQnaRequest,
     options?: { signal?: AbortSignal }
   ): Promise<AiQnaResponse> {
-    let response: Response;
-    try {
-      response = await fetch(`${API_BASE_URL}/api/v1/finance/advisor/ask`, {
+    return requestJson<AiQnaResponse>(
+      '/api/v1/finance/advisor/ask',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(request),
         signal: options?.signal,
-      });
-    } catch (networkError: any) {
-      if (networkError?.name === 'AbortError') {
-        throw networkError;
+      },
+      {
+        baseUrl: API_BASE_URL,
+        serviceLabel: 'AI Financial Q&A service',
+        errorPrefix: 'AI Advisor error',
+        fallbackErrorText: 'AI Financial Q&A failed',
+        rateLimitContext: 'AI Advisor rate limit reached (10 queries/min)',
       }
-      throw new ApiConnectionError(
-        `Cannot connect to AI Financial Q&A service at ${API_BASE_URL}. Ensure the backend service is running.`
-      );
-    }
-
-    if (!response.ok) {
-      if (response.status === 429) {
-        const retryAfter = response.headers.get('Retry-After') || '60';
-        throw new ApiRateLimitError(`AI Advisor rate limit reached (10 queries/min). Please wait ${retryAfter}s before retrying.`);
-      }
-      const errorJson = await response.json().catch(() => null);
-      const errorMsg = errorJson?.message || response.statusText || 'AI Financial Q&A failed';
-      throw new Error(`AI Advisor error (${response.status}): ${errorMsg}`);
-    }
-
-    return await response.json();
+    );
   },
 };
 
