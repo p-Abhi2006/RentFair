@@ -143,48 +143,4 @@ test('Stage 3 — Housing Budget Page Fixes Verification Suite', async (t) => {
       'handleClearForm must reset form to EMPTY_BUDGET_REQUEST and clear result/error'
     );
   });
-
-  await t.test('Requirement 6: Live API Integration Test (End-to-End)', async () => {
-    // Test live backend calculateBudget endpoint with minimal payload (only monthlyIncome)
-    const backendUrl = 'http://localhost:8080/api/v1/finance/budget/calculate';
-
-    try {
-      const minimalPayload = {
-        monthlyIncome: 95000,
-        customHousingRatioPercentage: 30,
-      };
-
-      const res = await fetch(backendUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(minimalPayload),
-      });
-
-      assert.strictEqual(res.status, 200, `Expected 200 OK from ${backendUrl}, got ${res.status}`);
-      const data = await res.json();
-
-      assert.strictEqual(data.monthlyIncome, 95000, 'monthlyIncome must match');
-      assert.strictEqual(data.recommendedHousingBudget, 28500, '30% of 95,000 must be 28,500');
-      assert.strictEqual(data.budgetHealthStatus, 'HEALTHY', 'Health status should be HEALTHY with zero living commitments');
-      assert.ok(Array.isArray(data.tiers), 'Must return budget tiers');
-      assert.strictEqual(data.tiers.length >= 3, true, 'Must return at least 3 budget tiers');
-
-      // Test validation: missing income must return 400
-      const invalidPayload = {
-        monthlyIncome: 0,
-      };
-      const invalidRes = await fetch(backendUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(invalidPayload),
-      });
-      assert.strictEqual(invalidRes.status, 400, 'Income <= 0 must be rejected with 400 Bad Request');
-    } catch (err: any) {
-      if (err?.code === 'ECONNREFUSED') {
-        console.warn('Backend server not reachable on port 8080 during automated test run.');
-      } else {
-        throw err;
-      }
-    }
-  });
 });

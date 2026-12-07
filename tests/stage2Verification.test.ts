@@ -95,40 +95,6 @@ describe('Stage 2 — Affordability Page Fixes Verification Suite', () => {
     }
   });
 
-  it('Requirement 6 & 8: End-to-end API test with ₹95,000 income and ₹5,000 rent against live backend', async () => {
-    const payload = {
-      property: {
-        propertyTitle: 'Verification 1 BHK',
-        locality: 'Whitefield',
-        monthlyRent: 5000,
-      },
-      userProfile: {
-        monthlyIncome: 95000,
-      },
-    };
-
-    const res = await fetch('http://localhost:8080/api/v1/finance/affordability/evaluate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    assert.equal(res.status, 200, 'Backend must return HTTP 200 OK for valid ₹95k income and ₹5k rent');
-    const data = await res.json();
-
-    // Verify results
-    assert.equal(data.totalMonthlyHousingOutflow, 5000);
-    assert.equal(data.totalMonthlyExpenses, 5000);
-    assert.equal(data.remainingDisposableCash, 90000);
-    assert.equal(data.monthlyAffordabilityStatus, 'COMFORTABLE');
-    assert.equal(data.overallVerdict, 'RECOMMENDED');
-
-    // Verify empty fields were not silently submitted as fabricated values:
-    assert.equal(data.userProfile.currentSavings, null, 'Omitted currentSavings must remain null');
-    assert.equal(data.moveInAffordabilityStatus, 'UNAVAILABLE', 'Move-in status must be UNAVAILABLE when savings is omitted');
-    assert.equal(data.property.brokerageFee, 0, 'Omitted brokerage fee defaults to 0');
-  });
-
   it('Requirement 7: Optional sample profile & property actions are preserved and functional', () => {
     const fileContent = fs.readFileSync(path.resolve('src/pages/RentalAffordabilityPage.tsx'), 'utf-8');
 

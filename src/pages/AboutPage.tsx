@@ -22,7 +22,7 @@ export const AboutPage: React.FC = () => {
             </h1>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Rental price fairness intelligence designed to restore balance in tenant-landlord dynamics.
+            Rental price fairness and deterministic housing financial intelligence designed to restore balance in tenant-landlord decisions.
           </p>
         </div>
 
@@ -36,7 +36,7 @@ export const AboutPage: React.FC = () => {
           In competitive metropolitan rental markets like Bangalore, asking prices fluctuate wildly with limited transparency. Prospective tenants frequently encounter substantial markups with no empirical benchmark to evaluate whether an asking rent is objectively fair or artificially inflated.
         </p>
         <p className="text-xs sm:text-sm text-rf-text-muted leading-relaxed max-w-4xl mt-3 font-normal">
-          <strong className="text-slate-200">RentFair</strong> addresses this by aggregating live rental listings from Google Search via <strong className="text-slate-200">SerpApi</strong>, normalizing property attributes (carpet area, furnishing, security deposits), calculating local market baselines using robust statistical metrics (50th percentile Median and Tukey Interquartile Range), detecting price outliers, and explaining the evaluation with mathematical clarity.
+          <strong className="text-slate-200">RentFair 2.0</strong> combines live rental listing aggregation via <strong className="text-slate-200">SerpApi</strong> with deterministic statistical benchmarking (Median and Tukey Interquartile Range) and <strong className="text-slate-200">Java BigDecimal</strong> financial engines—covering smart housing budgets, upfront move-in capital drain, 4-scenario stress testing, and a grounded AI Financial Advisor with deterministic failover.
         </p>
       </div>
 
@@ -112,10 +112,10 @@ export const AboutPage: React.FC = () => {
               <span>Frontend Layer</span>
             </div>
             <ul className="text-xs text-rf-text-muted space-y-1.5 font-mono">
-              <li>• React 18 + Vite</li>
+              <li>• React 18 + Vite 6</li>
               <li>• TypeScript strict mode</li>
               <li>• Tailwind CSS design system</li>
-              <li>• Accessible SVG gauge visualizations</li>
+              <li>• Financial & SVG fairness dashboards</li>
             </ul>
           </div>
 
@@ -125,10 +125,10 @@ export const AboutPage: React.FC = () => {
               <span>Backend Core</span>
             </div>
             <ul className="text-xs text-rf-text-muted space-y-1.5 font-mono">
-              <li>• Java 21 + Spring Boot 3.3.x</li>
-              <li>• Spring Web REST Controllers</li>
-              <li>• Deterministic statistical engine</li>
-              <li>• H2 in-memory database (active session retention)</li>
+              <li>• Java 21 + Spring Boot 3.3.4</li>
+              <li>• Deterministic BigDecimal finance & Tukey IQR engines</li>
+              <li>• Gemini AI advisor with rule-based failover</li>
+              <li>• Bucket4j + Caffeine tiered rate limiting</li>
             </ul>
           </div>
 
@@ -138,10 +138,10 @@ export const AboutPage: React.FC = () => {
               <span>Data & Pipeline</span>
             </div>
             <ul className="text-xs text-rf-text-muted space-y-1.5 font-mono">
-              <li>• H2 in-memory (session persistence)</li>
-              <li>• SerpApi real-time Google search</li>
-              <li>• Tukey IQR outlier boundaries</li>
-              <li>• No fabricated rental values</li>
+              <li>• PostgreSQL (prod) + Flyway V1–V3</li>
+              <li>• H2 MODE=PostgreSQL (zero-Docker dev)</li>
+              <li>• SerpApi Google search + bounded retry</li>
+              <li>• No fabricated rental or financial numbers</li>
             </ul>
           </div>
         </div>
@@ -158,7 +158,7 @@ export const AboutPage: React.FC = () => {
             RentFair analyzes information returned by live search results. It does not independently verify property availability, ownership, rent, or listing accuracy.
           </p>
           <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-            All evaluations and baseline metrics are derived directly from live, normalized web search listings processed through deterministic statistical analysis without external LLMs, mock records, or hallucinated numbers.
+            All baseline benchmarks, outlier flags, housing budgets, affordability ratios, and stress-test simulations are computed deterministically inside Spring Boot (<code className="text-teal-300">BigDecimal</code> and Tukey IQR) before any prompt is constructed. Google Gemini (<code className="text-teal-300">gemini-3.8-flash</code>) is used exclusively to explain verified metrics and answer tenant questions—automatically failing over to <code className="text-teal-300">RuleBasedFinancialAdvisorService</code> when unavailable—while an optional, clearly labeled Demo Dataset mode supports offline UI walkthroughs.
           </p>
         </div>
       </div>

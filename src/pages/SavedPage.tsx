@@ -23,6 +23,8 @@ interface SavedPageProps {
   onToggleCompare: (listing: RentalListing) => void;
   compareListings: RentalListing[];
   onNavigateTab: (tab: NavTab) => void;
+  onTestAffordability?: (listing: RentalListing) => void;
+  onOpenAdvisor?: (listing: RentalListing) => void;
 }
 
 export const SavedPage: React.FC<SavedPageProps> = ({
@@ -36,6 +38,8 @@ export const SavedPage: React.FC<SavedPageProps> = ({
   onToggleCompare,
   compareListings,
   onNavigateTab,
+  onTestAffordability,
+  onOpenAdvisor,
 }) => {
   const comparedIds = compareListings.map((c) => c.id);
 
@@ -135,7 +139,9 @@ export const SavedPage: React.FC<SavedPageProps> = ({
         onToggleCompare={onToggleCompare}
         isCompared={selectedListing ? comparedIds.includes(selectedListing.id) : false}
         onToggleSave={onToggleSave}
-        isSaved={true}
+        isSaved={selectedListing ? savedListings.some((s) => s.id === selectedListing.id) : false}
+        onTestAffordability={onTestAffordability}
+        onOpenAdvisor={onOpenAdvisor}
       />
     </div>
   );

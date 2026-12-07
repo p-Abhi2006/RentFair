@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "build:static": "tsc && vite build --outDir backend/src/main/resources/static --emptyOutDir",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.ts",
+    "test:e2e": "node --test tests/live/*.test.ts"
   },
   "dependencies": {
     "clsx": "^2.1.1",

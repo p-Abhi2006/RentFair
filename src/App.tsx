@@ -527,6 +527,8 @@ export const App: React.FC = () => {
             onNavigateTab={handleSelectTab}
             onToggleSave={handleToggleSave}
             savedIds={savedIds}
+            onTestAffordability={handleTestAffordability}
+            onOpenAdvisor={handleOpenAdvisor}
           />
         )}
 
@@ -545,6 +547,8 @@ export const App: React.FC = () => {
             onToggleCompare={handleToggleCompare}
             compareListings={compareListings}
             onNavigateTab={handleSelectTab}
+            onTestAffordability={handleTestAffordability}
+            onOpenAdvisor={handleOpenAdvisor}
           />
         )}
 

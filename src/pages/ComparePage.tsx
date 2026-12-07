@@ -26,6 +26,8 @@ interface ComparePageProps {
   onNavigateTab: (tab: NavTab) => void;
   onToggleSave: (listing: RentalListing) => void;
   savedIds: string[];
+  onTestAffordability?: (listing: RentalListing) => void;
+  onOpenAdvisor?: (listing: RentalListing) => void;
 }
 
 export const ComparePage: React.FC<ComparePageProps> = ({
@@ -41,6 +43,8 @@ export const ComparePage: React.FC<ComparePageProps> = ({
   onNavigateTab,
   onToggleSave,
   savedIds,
+  onTestAffordability,
+  onOpenAdvisor,
 }) => {
   const availableToAdd = allListings.filter(
     (item) => !compareListings.some((c) => c.id === item.id)
@@ -150,10 +154,19 @@ export const ComparePage: React.FC<ComparePageProps> = ({
         listing={selectedListing}
         baseline={baseline}
         onClose={onCloseInspect}
-        onToggleCompare={() => {}}
-        isCompared={true}
+        onToggleCompare={(item) => {
+          const alreadyCompared = compareListings.some((c) => c.id === item.id);
+          if (alreadyCompared) {
+            onRemoveFromCompare(item.id);
+          } else {
+            onAddToCompare(item);
+          }
+        }}
+        isCompared={selectedListing ? compareListings.some((c) => c.id === selectedListing.id) : false}
         onToggleSave={onToggleSave}
         isSaved={selectedListing ? savedIds.includes(selectedListing.id) : false}
+        onTestAffordability={onTestAffordability}
+        onOpenAdvisor={onOpenAdvisor}
       />
     </div>
   );

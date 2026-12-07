@@ -30,7 +30,7 @@ Urban renters—especially in fast-moving markets like Bengaluru—face two disc
 - **Database & Migrations:** PostgreSQL (production), H2 in `MODE=PostgreSQL` (zero-Docker local dev), HikariCP, Flyway (`V1`–`V3` versioned migrations)
 - **AI & External Data:** Google Gemini API (`gemini-3.8-flash`), SerpApi (Google Search engine for live rental aggregation)
 - **Frontend:** React 18.3, TypeScript 5.6, Vite 6.0, Tailwind CSS 3.4, Lucide Icons
-- **Deployment & Tooling:** Multi-stage Docker (`Dockerfile`, `docker-compose.yml`), Vercel static config (`vercel.json`), JUnit 5 + Mockito, Node `node:test` + `tsx`
+- **Deployment & Tooling:** Multi-stage Docker (`Dockerfile`, `docker-compose.yml`), Vercel static config (`vercel.json`), JUnit 5 + Mockito, Node `node:test`
 
 ---
 
@@ -75,7 +75,7 @@ flowchart LR
 
 - **Java Development Kit (JDK):** 21+
 - **Apache Maven:** 3.9+ (`mvn` on PATH)
-- **Node.js & npm:** Node 18+ (tested with Node 26.1)
+- **Node.js & npm:** Node 22.6+ (native TypeScript `node --test` support; tested with Node 26.1)
 - **PostgreSQL:** Optional (defaults to embedded H2 in `MODE=PostgreSQL` for zero-setup local development)
 
 ---
@@ -145,11 +145,14 @@ mvn clean test package
 # Type-check and production Vite build
 npm run build
 
-# Run verification test suites
-npx tsx --test tests/*.test.ts
+# Run offline unit & UI verification tests (no backend required)
+npm test
+
+# Run live frontend-to-backend integration tests (requires Spring Boot backend running on port 8080)
+npm run test:e2e
 ```
 
-*(On Windows PowerShell, use `npm.cmd run build` and `npx.cmd tsx --test tests/*.test.ts`.)*
+*(On Windows PowerShell, use `npm.cmd run build`, `npm.cmd test`, and `npm.cmd run test:e2e`.)*
 
 ---
 
@@ -233,6 +236,6 @@ RentFair/
 - **Unbounded Search Cache:** `AppConfig` uses Spring's `ConcurrentMapCacheManager` for `rentalSearches` without a TTL expiration (`marketBaselines` cache is declared but not yet wired). Replacing it with a TTL-bounded Caffeine or Redis cache is a planned improvement.
 - **No User Authentication or Cloud Profile Sync:** There is no login/JWT layer; saved listings, favorite localities, and feedback ratings persist solely in browser `localStorage`.
 - **Single-Record Comparable Median Gap:** `comparableMedianRent` is computed and returned on live `/api/rentals/search` responses, but is not yet stored as a column in `rental_listings`, so individual `/api/v1/rentals/{id}` lookups return `comparableMedianRent: null`.
-- **Rate-Limit Filter Scope:** `RateLimitingFilter` throttles AI Advisor, Search, Market Comparison, Database lookups, and Health endpoints, while `/api/v1/finance/budget/*`, `/api/v1/finance/affordability/*`, and `/api/v1/finance/stress-test` do not currently pass through a tier in `mapUriToTier()`.
+- **Rate-Limit Filter Scope:** `RateLimitingFilter` applies Bucket4j per-IP token buckets across all API tiers (`search`, `comparison`, `database`, `health`, `ai-advisor`, and `finance` covering `/budget*`, `/affordability*`, and `/stress-test`). Buckets reside in per-instance in-memory Caffeine caches rather than a shared Redis store, so multi-replica deployments enforce limits per instance.
 - **Stubbed OpenAI Provider:** `OpenAiLlmProvider` is a placeholder stub demonstrating multi-provider extensibility (`LlmProvider`) and is not wired as an active runtime provider.
 - **No ML Regression Yet:** Fair-rent benchmarking currently relies on statistical medians and Tukey IQR corridors rather than a trained multivariate/hedonic regression model accounting for building age, floor level, or transit distance.
