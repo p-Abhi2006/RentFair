@@ -5,7 +5,8 @@ public enum RateLimitTier {
     SEARCH("search"),
     DATABASE("database"),
     HEALTH("health"),
-    AI_ADVISOR("ai-advisor");
+    AI_ADVISOR("ai-advisor"),
+    FINANCE("finance");
 
     private final String tierName;
 

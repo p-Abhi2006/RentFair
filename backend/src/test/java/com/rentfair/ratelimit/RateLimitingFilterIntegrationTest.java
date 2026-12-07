@@ -41,7 +41,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "rentfair.rate-limit.tiers.database.refill-duration-seconds=60",
         "rentfair.rate-limit.tiers.health.capacity=3",
         "rentfair.rate-limit.tiers.health.refill-tokens=1",
-        "rentfair.rate-limit.tiers.health.refill-duration-seconds=60"
+        "rentfair.rate-limit.tiers.health.refill-duration-seconds=60",
+        "rentfair.rate-limit.tiers.finance.capacity=3",
+        "rentfair.rate-limit.tiers.finance.refill-tokens=1",
+        "rentfair.rate-limit.tiers.finance.refill-duration-seconds=60"
 })
 class RateLimitingFilterIntegrationTest {
 
@@ -347,5 +350,56 @@ class RateLimitingFilterIntegrationTest {
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
                 .andExpect(jsonPath("$.status", is(429)))
                 .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")));
+    }
+
+    @Test
+    @DisplayName("Tier 6 Finance: Throttles budget, affordability, and stress-test endpoints once capacity is exhausted")
+    void financeEndpointsRateLimiting() throws Exception {
+        String clientIp = "192.168.100.80";
+
+        String budgetPayload = "{\"monthlyIncome\":95000,\"customHousingRatioPercentage\":30}";
+        String affordabilityPayload = "{\"property\":{\"monthlyRent\":28000},\"userProfile\":{\"monthlyIncome\":95000}}";
+
+        // Capacity is 3: consume all 3 tokens across budget, affordability, and stress-test routes
+        mockMvc.perform(post("/api/v1/finance/budget/calculate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(budgetPayload)
+                        .with(request -> {
+                            request.setRemoteAddr(clientIp);
+                            return request;
+                        }))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/finance/affordability/evaluate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(affordabilityPayload)
+                        .with(request -> {
+                            request.setRemoteAddr(clientIp);
+                            return request;
+                        }))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/finance/stress-test")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(affordabilityPayload)
+                        .with(request -> {
+                            request.setRemoteAddr(clientIp);
+                            return request;
+                        }))
+                .andExpect(status().isOk());
+
+        // 4th finance request must be rejected with 429 RATE_LIMIT_EXCEEDED
+        mockMvc.perform(post("/api/v1/finance/stress-test")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(affordabilityPayload)
+                        .with(request -> {
+                            request.setRemoteAddr(clientIp);
+                            return request;
+                        }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.status", is(429)))
+                .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")))
+                .andExpect(jsonPath("$.path", is("/api/v1/finance/stress-test")));
     }
 }

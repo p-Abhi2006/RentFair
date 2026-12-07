@@ -125,13 +125,30 @@ public class RateLimitingFilter extends OncePerRequestFilter {
             return RateLimitTier.DATABASE;
         }
 
-        // Tier 5: AI Financial Advisor (Diagnosis & Q&A)
+        // Tier 5: AI Financial Advisor (Diagnosis, Q&A & Advisor Stress-Test Alias)
         if (uri.startsWith("/api/v1/finance/advisor") || uri.startsWith("/api/finance/advisor")
                 || uri.startsWith("/api/v2/finance/advisor")) {
             return RateLimitTier.AI_ADVISOR;
         }
 
+        // Tier 6: Deterministic Finance Calculators (Budget, Affordability & Stress Test)
+        if (matchesFinanceResource(uri, "budget")
+                || matchesFinanceResource(uri, "affordability")
+                || matchesFinanceResource(uri, "stress-test")) {
+            return RateLimitTier.FINANCE;
+        }
+
         return null;
+    }
+
+    private boolean matchesFinanceResource(String uri, String resource) {
+        for (String prefix : List.of("/api/v1/finance/", "/api/v2/finance/", "/api/finance/")) {
+            String base = prefix + resource;
+            if (uri.equals(base) || uri.startsWith(base + "/")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void sendRateLimitResponse(HttpServletResponse response,

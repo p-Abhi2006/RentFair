@@ -36,6 +36,16 @@ class RateLimitPropertiesValidationTest {
     }
 
     @Test
+    @DisplayName("Zero or negative finance tier refillTokens throws IllegalStateException on startup")
+    void invalidFinanceTierRefillThrowsException() {
+        RateLimitProperties props = new RateLimitProperties();
+        props.getTiers().getFinance().setRefillTokens(0);
+        assertThatIllegalStateException()
+                .isThrownBy(props::validate)
+                .withMessageContaining("Tier 'finance' refillTokens must be greater than 0");
+    }
+
+    @Test
     @DisplayName("SerpApi zero or negative outbound capacity throws IllegalStateException on startup")
     void invalidSerpApiOutboundCapacityThrowsException() {
         SerpApiProperties props = new SerpApiProperties();
