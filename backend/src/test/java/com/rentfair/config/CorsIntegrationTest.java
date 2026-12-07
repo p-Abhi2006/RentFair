@@ -1,0 +1,79 @@
+package com.rentfair.config;
+
+import com.rentfair.client.SerpApiClient;
+import com.rentfair.client.dto.SerpApiResponse;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class CorsIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private SerpApiClient serpApiClient;
+
+    @Test
+    @DisplayName("Preflight OPTIONS from http://localhost:3001 is permitted on /api/rentals/search")
+    void preflightFromPort3001Allowed() throws Exception {
+        mockMvc.perform(options("/api/rentals/search")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3001")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3001"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
+    }
+
+    @Test
+    @DisplayName("GET /api/rentals/search from http://localhost:3001 includes Access-Control-Allow-Origin")
+    void getSearchFromPort3001Allowed() throws Exception {
+        SerpApiResponse mockResponse = new SerpApiResponse();
+        mockResponse.setOrganicResults(List.of());
+        Mockito.when(serpApiClient.search(anyString())).thenReturn(mockResponse);
+
+        mockMvc.perform(get("/api/rentals/search")
+                        .param("location", "Indiranagar")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3001"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3001"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
+    }
+
+    @Test
+    @DisplayName("GET /api/rentals/search from http://localhost:3000 remains permitted")
+    void getSearchFromPort3000RemainsAllowed() throws Exception {
+        mockMvc.perform(options("/api/rentals/search")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
+    }
+
+    @Test
+    @DisplayName("Disallowed origin is rejected without Access-Control-Allow-Origin header")
+    void disallowedOriginRejected() throws Exception {
+        mockMvc.perform(get("/api/rentals/search")
+                        .param("location", "Indiranagar")
+                        .header(HttpHeaders.ORIGIN, "http://evil.example.com"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+}

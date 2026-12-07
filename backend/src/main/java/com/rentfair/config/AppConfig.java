@@ -2,10 +2,12 @@ package com.rentfair.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestTemplate;
@@ -20,7 +22,7 @@ import java.util.List;
 @Configuration
 public class AppConfig {
 
-    @Value("${cors.allowed-origins:http://localhost:3000,http://localhost:5173,http://localhost:4173}")
+    @Value("${cors.allowed-origins:http://localhost:3000,http://localhost:3001,http://localhost:5173,http://localhost:4173}")
     private String allowedOrigins;
 
     public SimpleClientHttpRequestFactory createRequestFactory(SerpApiProperties serpApiProperties) {
@@ -58,20 +60,33 @@ public class AppConfig {
     }
 
     @Bean
-    public CorsFilter corsFilter() {
+    public FilterRegistrationBean<CorsFilter> corsFilterRegistration() {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        CorsConfiguration config = new CorsConfiguration();
-        config.setAllowCredentials(true);
+        source.registerCorsConfiguration("/**", buildCorsConfiguration(allowedOrigins));
+        FilterRegistrationBean<CorsFilter> registration = new FilterRegistrationBean<>(new CorsFilter(source));
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        registration.addUrlPatterns("/*");
+        return registration;
+    }
 
-        List<String> origins = Arrays.stream(allowedOrigins.split(","))
+    /**
+     * Builds the CORS configuration from a comma-separated origin list.
+     * Wildcard origins ("*") never enable credentials to prevent unsafe wildcard credentialed CORS.
+     */
+    public CorsConfiguration buildCorsConfiguration(String rawAllowedOrigins) {
+        CorsConfiguration config = new CorsConfiguration();
+        String sourceOrigins = rawAllowedOrigins != null ? rawAllowedOrigins : "";
+
+        List<String> origins = Arrays.stream(sourceOrigins.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toList();
 
+        boolean containsWildcard = origins.stream().anyMatch("*"::equals);
+        config.setAllowCredentials(!containsWildcard && !origins.isEmpty());
         config.setAllowedOriginPatterns(origins);
         config.addAllowedHeader("*");
         config.addAllowedMethod("*");
-        source.registerCorsConfiguration("/**", config);
-        return new CorsFilter(source);
+        return config;
     }
 }
