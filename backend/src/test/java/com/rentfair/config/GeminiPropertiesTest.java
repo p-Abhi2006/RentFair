@@ -46,7 +46,7 @@ class GeminiPropertiesTest {
     }
 
     @Test
-    @DisplayName("Trims model name cleanly and normalizes thinking levels safely")
+    @DisplayName("Trims model name cleanly and validates documented gemini-3.8-flash thinking levels")
     void testModelTrimmingAndThinkingLevelNormalization() {
         GeminiProperties props = new GeminiProperties();
 
@@ -56,13 +56,53 @@ class GeminiPropertiesTest {
         props.setModel("   ");
         assertEquals("gemini-3.8-flash", props.getModel());
 
-        props.setThinkingLevel("minimal");
-        assertEquals("MINIMAL", props.getThinkingLevel());
+        props.setThinkingLevel("low");
+        assertEquals("LOW", props.getThinkingLevel());
+        props.setThinkingLevel(" medium ");
+        assertEquals("MEDIUM", props.getThinkingLevel());
+        props.setThinkingLevel("HIGH");
+        assertEquals("HIGH", props.getThinkingLevel());
 
         props.setThinkingLevel("off");
         assertNull(props.getThinkingLevel());
+        props.setThinkingLevel("NONE");
+        assertNull(props.getThinkingLevel());
+        props.setThinkingLevel("   ");
+        assertNull(props.getThinkingLevel());
+        props.setThinkingLevel(null);
+        assertNull(props.getThinkingLevel());
+    }
 
-        props.setThinkingLevel("unsupported_mode");
-        assertEquals("LOW", props.getThinkingLevel());
+    @Test
+    @DisplayName("Rejects unsupported MINIMAL level for gemini-3.8-flash and invalid thinking levels without leaking secrets")
+    void testRejectsUnsupportedAndInvalidThinkingLevels() {
+        GeminiProperties props = new GeminiProperties();
+        props.setApiKey("super-secret-gemini-api-key-999");
+
+        props.setThinkingLevel("minimal");
+        IllegalStateException minimalValidateError = assertThrows(IllegalStateException.class, props::validate);
+        assertTrue(minimalValidateError.getMessage().contains("MINIMAL"));
+        assertTrue(minimalValidateError.getMessage().contains("gemini-3.8-flash"));
+        assertFalse(minimalValidateError.getMessage().contains("super-secret-gemini-api-key-999"));
+
+        IllegalStateException minimalGetterError = assertThrows(IllegalStateException.class, props::getThinkingLevel);
+        assertTrue(minimalGetterError.getMessage().contains("MINIMAL"));
+
+        // Overriding model to a separate model before/after setting MINIMAL does not hit binding-order failures
+        props.setModel("gemini-custom-override");
+        assertEquals("MINIMAL", props.getThinkingLevel());
+        assertDoesNotThrow(props::validate);
+
+        // Switching back to gemini-3.8-flash fails validation safely
+        props.setModel("gemini-3.8-flash");
+        assertThrows(IllegalStateException.class, props::validate);
+
+        IllegalStateException invalidError = assertThrows(IllegalStateException.class,
+                () -> props.setThinkingLevel("unsupported_mode"));
+        assertTrue(invalidError.getMessage().contains("unsupported_mode"));
+        assertFalse(invalidError.getMessage().contains("super-secret-gemini-api-key-999"));
+
+        props.setThinkingLevel("LOW");
+        assertDoesNotThrow(props::validate);
     }
 }

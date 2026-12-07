@@ -330,4 +330,62 @@ class HousingStressTestServiceTest {
         );
         assertThrows(InvalidFinancialInputException.class, () -> service.executeStressTest(badShockRequest));
     }
+
+    @Test
+    @DisplayName("Rejects sub-0.005 inputs and shocks collapsing tiny income to zero while handling 0.005 deterministically")
+    void testSubCentIncomePrecisionAndRoundingBoundaries() {
+        PropertyFinancialProfileDto halfCentProp = new PropertyFinancialProfileDto(
+                "prop-stress-005", "Unit 0.005", "Whitefield",
+                new BigDecimal("0.005"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO
+        );
+
+        // Income < 0.005 rejected consistently
+        UserFinancialContextDto subHalfCentUser = new UserFinancialContextDto(
+                new BigDecimal("0.004"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("30.00")
+        );
+        assertThrows(InvalidFinancialInputException.class, () -> service.executeStressTest(
+                new HousingStressTestRequestDto(halfCentProp, subHalfCentUser)
+        ));
+
+        // Rent < 0.005 with valid income rejected consistently
+        PropertyFinancialProfileDto subHalfCentProp = new PropertyFinancialProfileDto(
+                "prop-stress-004", "Unit 0.004", "Whitefield",
+                new BigDecimal("0.004"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO
+        );
+        assertThrows(InvalidFinancialInputException.class, () -> service.executeStressTest(
+                new HousingStressTestRequestDto(subHalfCentProp, createStandardUser())
+        ));
+
+        // Exactly 0.005 with default 15% shock rounds baseline and stressed income to 0.01 -> deterministic 100.0%
+        UserFinancialContextDto exactHalfCentUser = new UserFinancialContextDto(
+                new BigDecimal("0.005"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("30.00")
+        );
+        HousingStressTestResponseDto halfResp = assertDoesNotThrow(() -> service.executeStressTest(
+                new HousingStressTestRequestDto(halfCentProp, exactHalfCentUser)
+        ));
+        assertEquals(new BigDecimal("0.01"), halfResp.getBaselinePosition().getStressedMonthlyIncome());
+        assertEquals(new BigDecimal("0.01"), halfResp.getIncomeShockScenario().getStressedMonthlyIncome());
+        assertEquals(new BigDecimal("100.0"), halfResp.getBaselinePosition().getRentToIncomeRatio());
+        assertEquals(new BigDecimal("100.0"), halfResp.getIncomeShockScenario().getRentToIncomeRatio());
+
+        // Severe shock (60%) reducing tiny 0.01 income to 0.00 at currency precision must reject cleanly
+        HousingStressTestRequestDto zeroPostShockRequest = new HousingStressTestRequestDto(
+                halfCentProp,
+                exactHalfCentUser,
+                new BigDecimal("60.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("20.00")
+        );
+        assertThrows(InvalidFinancialInputException.class, () -> service.executeStressTest(zeroPostShockRequest));
+
+        // Zero and negative remain rejected
+        UserFinancialContextDto negativeSubCent = new UserFinancialContextDto(
+                new BigDecimal("-0.001"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("30.00")
+        );
+        assertThrows(InvalidFinancialInputException.class, () -> service.executeStressTest(
+                new HousingStressTestRequestDto(halfCentProp, negativeSubCent)
+        ));
+    }
 }

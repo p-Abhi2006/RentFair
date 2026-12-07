@@ -300,6 +300,9 @@ public class AffordabilityCalculationService {
         if (property.getMonthlyRent() == null || property.getMonthlyRent().compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidFinancialInputException("Property monthly rent must be strictly greater than zero.");
         }
+        if (property.getMonthlyRent().setScale(2, RoundingMode.HALF_UP).compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidFinancialInputException("Property monthly rent must be at least 0.01 after currency rounding.");
+        }
         if (property.getMaintenanceCharges().compareTo(BigDecimal.ZERO) < 0) {
             throw new InvalidFinancialInputException("Maintenance charges cannot be negative.");
         }
@@ -327,6 +330,9 @@ public class AffordabilityCalculationService {
         }
         if (userProfile.getMonthlyIncome() == null || userProfile.getMonthlyIncome().compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidFinancialInputException("Monthly income must be strictly greater than zero.");
+        }
+        if (userProfile.getMonthlyIncome().setScale(2, RoundingMode.HALF_UP).compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidFinancialInputException("Monthly income must be at least 0.01 after currency rounding.");
         }
         if (userProfile.getNonHousingLivingExpenses().compareTo(BigDecimal.ZERO) < 0) {
             throw new InvalidFinancialInputException("Non-housing living expenses cannot be negative.");

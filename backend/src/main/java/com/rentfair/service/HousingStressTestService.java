@@ -82,6 +82,12 @@ public class HousingStressTestService {
         // 2. Scenario 1: Income Reduction (-15%)
         BigDecimal stressedIncome = baseIncome.multiply(HUNDRED.subtract(incomeReductionPct))
                 .divide(HUNDRED, 2, RoundingMode.HALF_UP);
+        if (stressedIncome.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidFinancialInputException(
+                    "Monthly income must remain at least 0.01 at currency precision after the configured "
+                    + incomeReductionPct.stripTrailingZeros().toPlainString() + "% income reduction."
+            );
+        }
         StressScenarioResultDto incomeShock = computeScenario(
                 "INCOME_SHOCK",
                 incomeReductionPct.stripTrailingZeros().toPlainString() + "% Income Reduction",
@@ -453,10 +459,16 @@ public class HousingStressTestService {
         if (prop.getMonthlyRent() == null || prop.getMonthlyRent().compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidFinancialInputException("Monthly rent must be strictly greater than zero.");
         }
+        if (prop.getMonthlyRent().setScale(2, RoundingMode.HALF_UP).compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidFinancialInputException("Monthly rent must be at least 0.01 after currency rounding.");
+        }
 
         UserFinancialContextDto user = request.getUserProfile();
         if (user.getMonthlyIncome() == null || user.getMonthlyIncome().compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidFinancialInputException("Monthly income must be strictly greater than zero.");
+        }
+        if (user.getMonthlyIncome().setScale(2, RoundingMode.HALF_UP).compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidFinancialInputException("Monthly income must be at least 0.01 after currency rounding.");
         }
 
         if (user.getNonHousingLivingExpenses() != null && user.getNonHousingLivingExpenses().compareTo(BigDecimal.ZERO) < 0) {

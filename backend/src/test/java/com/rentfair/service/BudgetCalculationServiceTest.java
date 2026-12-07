@@ -171,5 +171,35 @@ class BudgetCalculationServiceTest {
         tooHigh.setCustomHousingRatioPercentage(new BigDecimal("75.00")); // > 60%
         assertThrows(InvalidFinancialInputException.class, () -> service.calculateBudget(tooHigh));
     }
+
+    @Test
+    @DisplayName("Rejects positive income below 0.005 while keeping 0.005, normal, zero, and negative behavior consistent")
+    void testSubCentIncomePrecisionAndRoundingBoundaries() {
+        // Below 0.005: cannot be represented as positive at 2-decimal currency precision -> reject cleanly
+        HousingBudgetRequestDto subHalfCent = new HousingBudgetRequestDto();
+        subHalfCent.setMonthlyIncome(new BigDecimal("0.004"));
+        subHalfCent.setFoodExpenses(new BigDecimal("0.002"));
+        assertThrows(InvalidFinancialInputException.class, () -> service.calculateBudget(subHalfCent));
+
+        // Exactly 0.005 rounds HALF_UP to 0.01 cleanly and keeps all ratios consistent at 2-decimal precision
+        HousingBudgetRequestDto exactHalfCent = new HousingBudgetRequestDto();
+        exactHalfCent.setMonthlyIncome(new BigDecimal("0.005"));
+        exactHalfCent.setFoodExpenses(new BigDecimal("0.005"));
+        HousingBudgetResponseDto halfResp = assertDoesNotThrow(() -> service.calculateBudget(exactHalfCent));
+        assertEquals(new BigDecimal("0.01"), halfResp.getMonthlyIncome());
+        assertEquals(new BigDecimal("0.01"), halfResp.getTotalLivingExpenses());
+        assertEquals(new BigDecimal("0.00"), halfResp.getRecommendedHousingBudget());
+        assertEquals(new BigDecimal("0.0"), halfResp.getRentToIncomeRatio());
+        assertEquals(new BigDecimal("100.0"), halfResp.getTotalExpenseRatio());
+
+        // Zero and tiny negative remain rejected
+        HousingBudgetRequestDto zeroIncome = new HousingBudgetRequestDto();
+        zeroIncome.setMonthlyIncome(new BigDecimal("0.000"));
+        assertThrows(InvalidFinancialInputException.class, () -> service.calculateBudget(zeroIncome));
+
+        HousingBudgetRequestDto tinyNegative = new HousingBudgetRequestDto();
+        tinyNegative.setMonthlyIncome(new BigDecimal("-0.001"));
+        assertThrows(InvalidFinancialInputException.class, () -> service.calculateBudget(tinyNegative));
+    }
 }
 

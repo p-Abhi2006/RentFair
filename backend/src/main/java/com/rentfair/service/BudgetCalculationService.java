@@ -242,6 +242,9 @@ public class BudgetCalculationService {
         if (request.getMonthlyIncome() == null || request.getMonthlyIncome().compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidFinancialInputException("Monthly income must be strictly greater than zero.");
         }
+        if (request.getMonthlyIncome().setScale(2, RoundingMode.HALF_UP).compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidFinancialInputException("Monthly income must be at least 0.01 after currency rounding.");
+        }
         if (request.getFoodExpenses().compareTo(BigDecimal.ZERO) < 0) {
             throw new InvalidFinancialInputException("Food expenses cannot be negative.");
         }

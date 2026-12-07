@@ -308,5 +308,62 @@ class AffordabilityCalculationServiceTest {
         assertEquals("HIGH_RISK", response.getOverallVerdict());
         assertEquals(new BigDecimal("97.0"), response.getHousingCostRatio());
     }
+
+    @Test
+    @DisplayName("Rejects sub-0.005 currency inputs and handles mixed sub-cent rounding and 0.005 consistently")
+    void testSubCentIncomePrecisionEdgeCases() {
+        PropertyFinancialProfileDto roundedUpRentProp = new PropertyFinancialProfileDto(
+                "prop-006", "Rent 0.006 Unit", "Whitefield",
+                new BigDecimal("0.006"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO
+        );
+
+        // Mixed sub-cent (income=0.004, rent=0.006): must reject instead of producing 250% ratio
+        UserFinancialContextDto subHalfCentUser = new UserFinancialContextDto(
+                new BigDecimal("0.004"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("30.00")
+        );
+        assertThrows(InvalidFinancialInputException.class, () -> service.evaluateProperty(roundedUpRentProp, subHalfCentUser));
+
+        // Sub-0.005 rent with valid income must also reject
+        PropertyFinancialProfileDto subHalfCentRentProp = new PropertyFinancialProfileDto(
+                "prop-004", "Rent 0.004 Unit", "Whitefield",
+                new BigDecimal("0.004"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO
+        );
+        UserFinancialContextDto validTinyUser = new UserFinancialContextDto(
+                new BigDecimal("0.006"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("30.00")
+        );
+        assertThrows(InvalidFinancialInputException.class, () -> service.evaluateProperty(subHalfCentRentProp, validTinyUser));
+
+        // Both income and rent at 0.005 round consistently to 0.01 -> 100.0%
+        PropertyFinancialProfileDto halfCentRentProp = new PropertyFinancialProfileDto(
+                "prop-005", "Rent 0.005 Unit", "Whitefield",
+                new BigDecimal("0.005"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO
+        );
+        UserFinancialContextDto exactHalfCentUser = new UserFinancialContextDto(
+                new BigDecimal("0.005"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("30.00")
+        );
+        SingleAffordabilityResponseDto halfResp = assertDoesNotThrow(() -> service.evaluateProperty(halfCentRentProp, exactHalfCentUser));
+        assertEquals(new BigDecimal("0.01"), halfResp.getTotalMonthlyHousingOutflow());
+        assertEquals(new BigDecimal("100.0"), halfResp.getRentToIncomeRatio());
+        assertEquals(new BigDecimal("100.0"), halfResp.getHousingCostRatio());
+        assertEquals(new BigDecimal("0.00"), halfResp.getRemainingDisposableCash());
+
+        // Different sub-cent values above 0.005 (both 0.006 -> 0.01) remain consistent
+        SingleAffordabilityResponseDto roundedPairResp = assertDoesNotThrow(() -> service.evaluateProperty(roundedUpRentProp, validTinyUser));
+        assertEquals(new BigDecimal("100.0"), roundedPairResp.getRentToIncomeRatio());
+
+        // Zero and negative remain rejected
+        UserFinancialContextDto zeroUser = new UserFinancialContextDto(
+                new BigDecimal("0.000"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("30.00")
+        );
+        assertThrows(InvalidFinancialInputException.class, () -> service.evaluateProperty(halfCentRentProp, zeroUser));
+
+        UserFinancialContextDto negUser = new UserFinancialContextDto(
+                new BigDecimal("-0.001"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("30.00")
+        );
+        assertThrows(InvalidFinancialInputException.class, () -> service.evaluateProperty(halfCentRentProp, negUser));
+    }
 }
 

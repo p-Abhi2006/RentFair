@@ -8,16 +8,22 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,6 +35,9 @@ class RentalListingDuplicateAndConcurrencyTest {
 
     @Autowired
     private RentalListingRepository rentalListingRepository;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private RentalListingDto buildListing(String id, String title, String locality, int rentAmount,
                                           Integer fairnessScore, String fairnessCategory) {
@@ -136,5 +145,94 @@ class RentalListingDuplicateAndConcurrencyTest {
                 "Non-duplicate constraint violations must be logged and propagated");
 
         assertTrue(rentalListingRepository.findById(invalidId).isEmpty());
+    }
+
+    @Test
+    void testConcurrentExternalInsertRaceTriggersRecoveryUpdateOnRealUniqueConstraint() {
+        String raceId = "rf-serp-external-race-1";
+        rentalListingRepository.deleteById(raceId);
+
+        TransactionTemplate txTemplate = new TransactionTemplate(transactionManager);
+        txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        AtomicInteger findCalls = new AtomicInteger(0);
+        AtomicInteger saveAndFlushCalls = new AtomicInteger(0);
+        RentalListingRepository interceptingRepo = (RentalListingRepository) Proxy.newProxyInstance(
+                RentalListingRepository.class.getClassLoader(),
+                new Class<?>[]{RentalListingRepository.class},
+                (proxy, method, args) -> {
+                    if ("findById".equals(method.getName()) && args != null && args.length == 1 && raceId.equals(args[0])) {
+                        findCalls.incrementAndGet();
+                    }
+                    if ("saveAndFlush".equals(method.getName()) && args != null && args.length == 1
+                            && args[0] instanceof RentalListingEntity entity && raceId.equals(entity.getId())) {
+                        if (saveAndFlushCalls.getAndIncrement() == 0) {
+                            // Simulate another writer committing the same PK after our check/merge and before INSERT flush completes
+                            txTemplate.executeWithoutResult(status -> {
+                                RentalListingEntity external = new RentalListingEntity();
+                                external.setId(raceId);
+                                external.setTitle("External Writer Initial Title");
+                                external.setLocality("Whitefield");
+                                external.setRentAmount(31000);
+                                external.setCreatedAt(Instant.now());
+                                rentalListingRepository.saveAndFlush(external);
+                            });
+                            throw new DataIntegrityViolationException(
+                                    "Unique key conflict on concurrent insert",
+                                    new java.sql.SQLException("Unique index or primary key violation", "23505")
+                            );
+                        }
+                    }
+                    try {
+                        return method.invoke(rentalListingRepository, args);
+                    } catch (java.lang.reflect.InvocationTargetException ite) {
+                        throw ite.getCause();
+                    }
+                }
+        );
+
+        RentalListingPersistenceService raceService = new RentalListingPersistenceService(interceptingRepo, transactionManager);
+        RentalListingDto incoming = buildListing(raceId, "Recovered Update Title", "Whitefield", 36000, 88, "FAIR");
+        assertDoesNotThrow(() -> raceService.upsertListings(List.of(incoming)));
+
+        RentalListingEntity finalEntity = rentalListingRepository.findById(raceId).orElseThrow();
+        assertEquals("Recovered Update Title", finalEntity.getTitle());
+        assertEquals(36000, finalEntity.getRentAmount());
+        assertEquals(88, finalEntity.getFairnessScore());
+        // Initial insert attempt + retry update attempt after REQUIRES_NEW rollback
+        assertEquals(2, saveAndFlushCalls.get());
+        assertEquals(2, findCalls.get());
+    }
+
+    @Test
+    void testNonUniqueInsertFailureDoesNotInvokeUpdateRetry() {
+        String badId = "rf-serp-non-unique-fail";
+        rentalListingRepository.deleteById(badId);
+
+        AtomicInteger findCalls = new AtomicInteger(0);
+        RentalListingRepository countingRepo = (RentalListingRepository) Proxy.newProxyInstance(
+                RentalListingRepository.class.getClassLoader(),
+                new Class<?>[]{RentalListingRepository.class},
+                (proxy, method, args) -> {
+                    if ("findById".equals(method.getName()) && args != null && args.length == 1 && badId.equals(args[0])) {
+                        findCalls.incrementAndGet();
+                    }
+                    try {
+                        return method.invoke(rentalListingRepository, args);
+                    } catch (java.lang.reflect.InvocationTargetException ite) {
+                        throw ite.getCause();
+                    }
+                }
+        );
+
+        RentalListingPersistenceService isolatedService = new RentalListingPersistenceService(countingRepo, transactionManager);
+
+        // Null title triggers SQLState 23502 (NOT NULL constraint) on insert, NOT 23505 (unique violation)
+        RentalListingDto invalid = buildListing(badId, null, "Indiranagar", 30000, null, null);
+        assertThrows(DataIntegrityViolationException.class,
+                () -> isolatedService.upsertListings(List.of(invalid)));
+
+        // Must fail fast after the single initial attempt without entering the retry findById branch
+        assertEquals(1, findCalls.get());
     }
 }

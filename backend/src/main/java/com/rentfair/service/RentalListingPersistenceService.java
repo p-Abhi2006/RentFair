@@ -12,9 +12,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
@@ -82,27 +84,28 @@ public class RentalListingPersistenceService {
         ReentrantLock stripeLock = lockStripes[Math.floorMod(id.hashCode(), STRIPE_COUNT)];
         stripeLock.lock();
         try {
-            boolean wasInsertAttempt = false;
+            boolean[] attemptedInsert = new boolean[]{false};
             try {
-                wasInsertAttempt = executeUpsertInTx(id, dto);
+                executeUpsertInTx(id, dto, attemptedInsert);
             } catch (DataIntegrityViolationException ex) {
-                // Only recover if an insert collided with a concurrent external writer committing the same primary key
-                if (!wasInsertAttempt || !retryUpdateIfPresent(id, dto)) {
+                // Only recover when our attempt was an insert and failed specifically on a duplicate/unique key race.
+                if (!attemptedInsert[0] || !isUniqueKeyConflict(ex) || !retryUpdateIfPresent(id, dto)) {
                     log.error("Persistence constraint error for listing id='{}': {}", id, ex.getMessage());
                     throw ex;
                 }
+                log.info("Recovered concurrent insert race for listing id='{}' via update retry.", id);
             }
         } finally {
             stripeLock.unlock();
         }
     }
 
-    private boolean executeUpsertInTx(String id, RentalListingDto dto) {
+    private void executeUpsertInTx(String id, RentalListingDto dto, boolean[] attemptedInsert) {
         if (requiresNewTxTemplate != null) {
-            Boolean inserted = requiresNewTxTemplate.execute(status -> upsertRow(id, dto));
-            return Boolean.TRUE.equals(inserted);
+            requiresNewTxTemplate.executeWithoutResult(status -> upsertRow(id, dto, attemptedInsert));
+            return;
         }
-        return upsertRow(id, dto);
+        upsertRow(id, dto, attemptedInsert);
     }
 
     private boolean retryUpdateIfPresent(String id, RentalListingDto dto) {
@@ -124,21 +127,56 @@ public class RentalListingPersistenceService {
         return true;
     }
 
-    private boolean upsertRow(String id, RentalListingDto dto) {
+    private void upsertRow(String id, RentalListingDto dto, boolean[] attemptedInsert) {
         Optional<RentalListingEntity> existingOpt = rentalListingRepository.findById(id);
         if (existingOpt.isPresent()) {
+            attemptedInsert[0] = false;
             RentalListingEntity existing = existingOpt.get();
             applyDtoToEntity(dto, existing, false);
             rentalListingRepository.saveAndFlush(existing);
-            return false;
         } else {
+            attemptedInsert[0] = true;
             RentalListingEntity created = new RentalListingEntity();
             created.setId(id);
             created.setCreatedAt(Instant.now());
             applyDtoToEntity(dto, created, true);
             rentalListingRepository.saveAndFlush(created);
-            return true;
         }
+    }
+
+    /**
+     * Distinguishes duplicate-key / unique-constraint insertion conflicts (SQLState 23505 in
+     * PostgreSQL and H2) from unrelated constraint errors such as NOT NULL, check, FK, or
+     * value-too-long violations so genuine integrity failures are never masked or retried.
+     */
+    boolean isUniqueKeyConflict(DataIntegrityViolationException ex) {
+        Throwable current = ex;
+        boolean sawSqlState = false;
+        while (current != null) {
+            if (current instanceof SQLException sqlEx) {
+                String sqlState = sqlEx.getSQLState();
+                if (sqlState != null) {
+                    sawSqlState = true;
+                    if ("23505".equals(sqlState)) {
+                        return true;
+                    }
+                }
+            }
+            current = current.getCause();
+        }
+        if (sawSqlState) {
+            return false;
+        }
+
+        String msg = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
+        if (msg == null) {
+            return false;
+        }
+        String lower = msg.toLowerCase(Locale.ROOT);
+        if (lower.contains("not null") || lower.contains("null value") || lower.contains("too long")) {
+            return false;
+        }
+        return lower.contains("unique") || lower.contains("primary key") || lower.contains("duplicate key");
     }
 
     private void applyDtoToEntity(RentalListingDto dto, RentalListingEntity entity, boolean isNew) {

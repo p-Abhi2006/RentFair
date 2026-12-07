@@ -60,7 +60,8 @@ public class RentalSearchService {
      * and returns clean frontend-compatible RentalListingDto items.
      * Cache key includes all location, configuration, post-filtering, and sorting parameters to prevent cross-filter cache collisions.
      */
-    @Cacheable(value = "rentalSearches", key = "(#request.location != null && !#request.location.trim().isEmpty() ? #request.location.trim().toLowerCase() : 'blr') + '-' + " +
+    @Cacheable(value = "rentalSearches",
+            key = "(#request.location != null && !#request.location.trim().isEmpty() ? #request.location.trim().toLowerCase() : 'blr') + '-' + " +
             "(#request.bhk != null && !#request.bhk.trim().isEmpty() ? #request.bhk.trim().toLowerCase() : 'all') + '-' + " +
             "(#request.propertyType != null && !#request.propertyType.trim().isEmpty() ? #request.propertyType.trim().toLowerCase() : 'all') + '-' + " +
             "(#request.furnishing != null && !#request.furnishing.trim().isEmpty() ? #request.furnishing.trim().toLowerCase() : 'all') + '-' + " +
@@ -68,7 +69,8 @@ public class RentalSearchService {
             "(#request.maxRent != null ? #request.maxRent : 'none') + '-' + " +
             "(#request.minArea != null ? #request.minArea : 'none') + '-' + " +
             "(#request.maxArea != null ? #request.maxArea : 'none') + '-' + " +
-            "(#request.sortBy != null && !#request.sortBy.trim().isEmpty() ? #request.sortBy.trim().toLowerCase() : 'fairness')")
+            "(#request.sortBy != null && !#request.sortBy.trim().isEmpty() ? #request.sortBy.trim().toLowerCase() : 'fairness')",
+            unless = "#result == null")
     public List<RentalListingDto> search(RentalSearchRequest request) {
         if (request == null) {
             throw new com.rentfair.exception.InvalidSearchParameterException("Search request must not be null.");
