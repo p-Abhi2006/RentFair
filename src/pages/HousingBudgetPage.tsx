@@ -661,7 +661,7 @@ export const HousingBudgetPage: React.FC<HousingBudgetPageProps> = ({
                     Stress-Test This Budget with AI Advisor
                   </h4>
                   <p className="text-xs text-slate-300 mt-1">
-                    Simulate a 15% income reduction, 10% rent escalation, and compound economic shocks against your ₹
+                    Simulate a 15% income reduction, 10% rent escalation, and compound economic shocks against your{' '}
                     {formatInr(result.monthlyIncome)} monthly cash flow.
                   </p>
                 </div>

@@ -60,6 +60,8 @@ export const MarketComparePage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [comparisonData, setComparisonData] = useState<LocationComparisonResponse | null>(null);
+  const [isSampleComparison, setIsSampleComparison] = useState<boolean>(false);
+  const isRequestInFlightRef = useRef<boolean>(false);
 
   // Search input dropdown suggestions & duplicate warning
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
@@ -116,6 +118,9 @@ export const MarketComparePage: React.FC = () => {
   };
 
   const runComparison = async () => {
+    if (isRequestInFlightRef.current) {
+      return;
+    }
     if (selectedLocations.length < 2) {
       setError('Please select at least 2 locations (maximum 5) to compare rental markets.');
       return;
@@ -125,6 +130,7 @@ export const MarketComparePage: React.FC = () => {
       return;
     }
 
+    isRequestInFlightRef.current = true;
     setIsLoading(true);
     setError(null);
 
@@ -140,23 +146,22 @@ export const MarketComparePage: React.FC = () => {
     try {
       const response = await rentalService.compareMarkets(request);
       setComparisonData(response);
+      setIsSampleComparison(false);
     } catch (err: any) {
       setError(err?.message || 'Failed to execute cross-locality market comparison.');
     } finally {
+      isRequestInFlightRef.current = false;
       setIsLoading(false);
     }
   };
 
   const handleLoadDemoComparison = () => {
     setError(null);
+    setIsSampleComparison(true);
     setComparisonData(MOCK_MARKET_COMPARISON);
     setSelectedLocations(['Whitefield', 'Koramangala', 'HSR Layout', 'Indiranagar']);
+    setBhk(String(MOCK_MARKET_COMPARISON.bhk));
   };
-
-  // Run initial comparison on mount
-  useEffect(() => {
-    runComparison();
-  }, []);
 
   // Format timestamp helper
   const formatTimestamp = (isoString?: string) => {
@@ -464,6 +469,58 @@ export const MarketComparePage: React.FC = () => {
         )}
       </div>
 
+      {/* Initial Ready State (no auto-execution on mount) */}
+      {!comparisonData && !isLoading && !error && (
+        <div className="rounded-2xl border border-rf-border bg-rf-surface/90 p-8 sm:p-10 text-center shadow-panel space-y-5">
+          <div className="w-12 h-12 rounded-2xl bg-teal-950/80 border border-teal-800/70 flex items-center justify-center mx-auto text-teal-400">
+            <GitCompare className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div className="max-w-xl mx-auto space-y-2">
+            <h2 className="text-lg font-bold text-white">
+              Ready to Compare {selectedLocations.length} Rental Markets
+            </h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Selected localities:{' '}
+              <strong className="text-slate-100">
+                {selectedLocations.length > 0 ? selectedLocations.join(', ') : 'None selected'}
+              </strong>
+              . Live comparison fetches real-time SerpApi data on demand (consuming 1 comparison token per locality) or you can preview an instant Bangalore sample dataset.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={runComparison}
+              disabled={selectedLocations.length < 2 || selectedLocations.length > 5}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rf-teal hover:bg-rf-teal-bright disabled:bg-rf-surface-elevated disabled:text-rf-text-muted text-slate-950 font-bold text-xs tracking-wide transition-all shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rf-teal"
+            >
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
+              <span>Run Market Comparison</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadDemoComparison}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-teal-300 border border-slate-700 font-semibold text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+            >
+              <span>Load Sample Comparison</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Loading state */}
+      {isLoading && (
+        <div className="rounded-2xl border border-rf-border bg-rf-surface/90 p-10 text-center space-y-3 shadow-panel">
+          <RefreshCw className="w-6 h-6 text-teal-400 animate-spin mx-auto" aria-hidden="true" />
+          <p className="text-sm font-semibold text-slate-200">
+            Comparing live rental distributions across {selectedLocations.length} localities...
+          </p>
+          <p className="text-xs text-slate-400">
+            Retrieving median asking rates, price per sq.ft, and Tukey IQR spread.
+          </p>
+        </div>
+      )}
+
       {/* Error state */}
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-4 text-xs text-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-panel">
@@ -492,7 +549,7 @@ export const MarketComparePage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Calendar className="w-3.5 h-3.5 text-teal-400" />
               <span>
-                Live SerpApi data — retrieved at{' '}
+                {isSampleComparison ? 'Sample Bangalore comparison dataset' : 'Live SerpApi data'} — retrieved at{' '}
                 <strong className="text-slate-200">
                   {formatTimestamp(comparisonData.generatedAt)}
                 </strong>

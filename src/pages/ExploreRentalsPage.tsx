@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { RentalListing, MarketBaseline, SearchFilterParams } from '../types/rental';
+import { sortRentalListings } from '../utils/listingSort';
 import { RentalCard } from '../components/listings/RentalCard';
 import { ListingModal } from '../components/listings/ListingModal';
 import { SearchPanel } from '../components/search/SearchPanel';
@@ -38,6 +39,7 @@ interface ExploreRentalsPageProps {
   onOpenAdvisor?: (listing: RentalListing) => void;
   onUseDemoData?: () => void;
   onSwitchToLive?: () => void;
+  onDemoSort?: (sortBy: SearchFilterParams['sortBy']) => void;
   isDemoMode?: boolean;
   favoriteLocalities?: string[];
   onToggleFavoriteLocality?: (locality: string) => void;
@@ -62,6 +64,7 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
   onOpenAdvisor,
   onUseDemoData,
   onSwitchToLive,
+  onDemoSort,
   isDemoMode = false,
   favoriteLocalities = [],
   onToggleFavoriteLocality,
@@ -70,8 +73,16 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SearchFilterParams['sortBy']>(currentParams.sortBy || 'fairness');
 
+  useEffect(() => {
+    setSortBy(currentParams.sortBy || 'fairness');
+  }, [currentParams.sortBy]);
+
   const handleSortChange = (newSort: SearchFilterParams['sortBy']) => {
     setSortBy(newSort);
+    if (isDemoMode) {
+      onDemoSort?.(newSort);
+      return;
+    }
     onSearch({
       ...currentParams,
       sortBy: newSort,
@@ -107,6 +118,10 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
     }
     return true;
   });
+
+  const displayedListings = isDemoMode && !onDemoSort
+    ? sortRentalListings(filteredListings, sortBy)
+    : filteredListings;
 
   const comparedIds = compareListings.map((c) => c.id);
 
@@ -283,12 +298,12 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
               )}
             </div>
             <span className="text-xs text-slate-400 font-sans">
-              Showing <strong className="text-slate-200">{filteredListings.length}</strong> of {listings.length} relevant rental listings
+              Showing <strong className="text-slate-200">{displayedListings.length}</strong> of {listings.length} relevant rental listings
             </span>
           </div>
 
           {/* Listings Grid or Empty State */}
-          {filteredListings.length === 0 ? (
+          {displayedListings.length === 0 ? (
             listings.length === 0 ? (
               <EmptyState
                 title="No relevant rental listings found"
@@ -312,7 +327,7 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
             )
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {filteredListings.map((item) => (
+              {displayedListings.map((item) => (
                 <RentalCard
                   key={item.id}
                   listing={item}

@@ -1,5 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { ThumbsUp, ThumbsDown, Check, Info, MessageSquare } from 'lucide-react';
+import {
+  createFeedbackPayload,
+  formatFeedbackConfirmation,
+  parseStoredFeedback,
+  persistFeedback,
+  skipFeedbackDetails,
+} from '../../utils/feedback';
 
 export interface FeedbackWidgetProps {
   title?: string;
@@ -34,12 +41,13 @@ export const FeedbackWidget: React.FC<FeedbackWidgetProps> = ({
   useEffect(() => {
     try {
       const stored = localStorage.getItem(storageKey);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        setRating(parsed.rating || null);
+      const parsed = parseStoredFeedback(stored);
+      if (parsed) {
+        setRating(parsed.rating);
         setIsSubmitted(true);
-        if (parsed.categories) setSelectedOptions(parsed.categories);
-        if (parsed.comment) setComment(parsed.comment);
+        setIsImproving(false);
+        setSelectedOptions(parsed.categories ?? []);
+        setComment(parsed.comment ?? '');
       } else {
         setRating(null);
         setIsSubmitted(false);
@@ -56,23 +64,28 @@ export const FeedbackWidget: React.FC<FeedbackWidgetProps> = ({
     setRating('yes');
     setIsSubmitted(true);
     setIsImproving(false);
-    try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({
-          rating: 'yes',
-          timestamp: new Date().toISOString(),
-          type: 'demo_local_feedback',
-        })
-      );
-    } catch {
-      // Silently handle storage limits
-    }
+    persistFeedback(
+      typeof localStorage !== 'undefined' ? localStorage : null,
+      storageKey,
+      createFeedbackPayload('yes')
+    );
   };
 
   const handleSelectNo = () => {
     setRating('no');
     setIsImproving(true);
+  };
+
+  const handleSkipDetails = () => {
+    setRating('no');
+    setIsSubmitted(true);
+    setIsImproving(false);
+    setSelectedOptions([]);
+    setComment('');
+    skipFeedbackDetails(
+      typeof localStorage !== 'undefined' ? localStorage : null,
+      storageKey
+    );
   };
 
   const handleToggleOption = (option: string) => {
@@ -85,20 +98,14 @@ export const FeedbackWidget: React.FC<FeedbackWidgetProps> = ({
     e.preventDefault();
     setIsSubmitted(true);
     setIsImproving(false);
-    try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({
-          rating: 'no',
-          categories: selectedOptions,
-          comment: comment.trim(),
-          timestamp: new Date().toISOString(),
-          type: 'demo_local_feedback',
-        })
-      );
-    } catch {
-      // Silently handle storage limits
-    }
+    persistFeedback(
+      typeof localStorage !== 'undefined' ? localStorage : null,
+      storageKey,
+      createFeedbackPayload('no', {
+        categories: selectedOptions,
+        comment,
+      })
+    );
   };
 
   const handleReset = () => {
@@ -127,7 +134,7 @@ export const FeedbackWidget: React.FC<FeedbackWidgetProps> = ({
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
             </span>
             <span className="font-medium text-emerald-300 font-sans">
-              Thanks — that helps us improve RentFair.{rating ? ` (${rating === 'yes' ? 'Helpful' : 'Feedback noted'})` : ''}
+              {formatFeedbackConfirmation(rating)}
             </span>
           </div>
           <button
@@ -193,10 +200,7 @@ export const FeedbackWidget: React.FC<FeedbackWidgetProps> = ({
           <div className="flex items-center justify-between pt-1">
             <button
               type="button"
-              onClick={() => {
-                // If user skips filling details, record rating 'no' immediately
-                handleSelectYes();
-              }}
+              onClick={handleSkipDetails}
               className="text-[11px] font-mono text-slate-500 hover:text-slate-300 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400 rounded px-2 py-1"
             >
               Skip

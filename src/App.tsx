@@ -15,6 +15,8 @@ import { ErrorState } from './components/common/ErrorState';
 import { rentalService } from './services/rentalService';
 import { RentalListing, MarketBaseline, SearchFilterParams } from './types/rental';
 import { MOCK_RENTAL_LISTINGS, MOCK_WHITEFIELD_BASELINE } from './data/mockRentalData';
+import { loadSavedListingsFromStorage, SAVED_LISTINGS_STORAGE_KEY } from './utils/savedListings';
+import { sortRentalListings } from './utils/listingSort';
 import { Check, X, AlertTriangle, Info, Sparkles } from 'lucide-react';
 
 const createEmptyBaseline = (location: string = '', bhk?: string | number | null): MarketBaseline => {
@@ -89,14 +91,13 @@ export const App: React.FC = () => {
   const [compareListings, setCompareListings] = useState<RentalListing[]>([]);
 
   // Saved / Bookmarked properties (persisted in localStorage with full objects)
-  const [savedListings, setSavedListings] = useState<RentalListing[]>(() => {
-    try {
-      const saved = localStorage.getItem('rentfair_saved_listings');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [savedListings, setSavedListings] = useState<RentalListing[]>(() =>
+    loadSavedListingsFromStorage(
+      typeof localStorage !== 'undefined' ? localStorage : null,
+      SAVED_LISTINGS_STORAGE_KEY
+    )
+  );
+  const hasUserMutatedSavedRef = React.useRef<boolean>(false);
 
   const savedIds = savedListings.map((s) => s.id);
 
@@ -188,10 +189,13 @@ export const App: React.FC = () => {
     }, 2800);
   };
 
-  // Sync savedListings to localStorage
+  // Sync savedListings to localStorage only after user-triggered changes
   useEffect(() => {
+    if (!hasUserMutatedSavedRef.current) {
+      return;
+    }
     try {
-      localStorage.setItem('rentfair_saved_listings', JSON.stringify(savedListings));
+      localStorage.setItem(SAVED_LISTINGS_STORAGE_KEY, JSON.stringify(savedListings));
       localStorage.setItem('rentfair_saved_ids', JSON.stringify(savedListings.map((s) => s.id)));
     } catch {
       // ignore
@@ -277,7 +281,7 @@ export const App: React.FC = () => {
 
   const handleUseDemoData = () => {
     setIsDemoMode(true);
-    setListings(MOCK_RENTAL_LISTINGS);
+    setListings(sortRentalListings(MOCK_RENTAL_LISTINGS, 'fairness'));
     setBaseline(MOCK_WHITEFIELD_BASELINE);
     setSearchParams({
       location: 'Whitefield, Bangalore',
@@ -290,6 +294,11 @@ export const App: React.FC = () => {
     setError(null);
     setIsLoading(false);
     showToast('Loaded Verified Bangalore Prototype Dataset (Demo Mode)', 'info');
+  };
+
+  const handleDemoSort = (sortBy: SearchFilterParams['sortBy']) => {
+    setSearchParams((prev) => ({ ...prev, sortBy }));
+    setListings((prev) => sortRentalListings(prev, sortBy));
   };
 
   const handleSwitchToLive = () => {
@@ -334,6 +343,7 @@ export const App: React.FC = () => {
   };
 
   const handleToggleSave = (listing: RentalListing) => {
+    hasUserMutatedSavedRef.current = true;
     setSavedListings((prev) => {
       const exists = prev.some((item) => item.id === listing.id);
       if (exists) {
@@ -347,6 +357,7 @@ export const App: React.FC = () => {
   };
 
   const handleClearSaved = () => {
+    hasUserMutatedSavedRef.current = true;
     setSavedListings([]);
     showToast('Cleared Saved Watchlist', 'info');
   };
@@ -505,6 +516,7 @@ export const App: React.FC = () => {
               onOpenAdvisor={handleOpenAdvisor}
               onUseDemoData={handleUseDemoData}
               onSwitchToLive={handleSwitchToLive}
+              onDemoSort={handleDemoSort}
               isDemoMode={isDemoMode}
               favoriteLocalities={favoriteLocalities}
               onToggleFavoriteLocality={handleToggleFavoriteLocality}
