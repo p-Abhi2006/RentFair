@@ -70,6 +70,7 @@ public class MultiLocalitySearchService {
                 .filter(Objects::nonNull)
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
+                .map(s -> com.rentfair.util.SearchInputValidator.validateLocation(s, "location"))
                 .distinct()
                 .toList();
 
@@ -79,11 +80,26 @@ public class MultiLocalitySearchService {
             );
         }
 
+        com.rentfair.util.SearchInputValidator.validateBhk(request.getBhk());
+        com.rentfair.util.SearchInputValidator.validateMaxLength(
+                request.getPropertyType(), com.rentfair.util.SearchInputValidator.MAX_PROPERTY_TYPE_LENGTH, "propertyType");
+        com.rentfair.util.SearchInputValidator.validateMaxLength(
+                request.getFurnishing(), com.rentfair.util.SearchInputValidator.MAX_FURNISHING_LENGTH, "furnishing");
+        com.rentfair.util.SearchInputValidator.validateNumericBounds(
+                request.getMinArea(), request.getMaxArea(),
+                com.rentfair.util.SearchInputValidator.MAX_AREA_SQFT, "minArea", "maxArea");
+
         Map<String, List<RentalListingDto>> localityDatasets = new LinkedHashMap<>();
 
         String bhkStr = request.getBhk() != null ? String.valueOf(request.getBhk()) : "all";
-        String propertyType = request.getPropertyType() != null ? request.getPropertyType() : "all";
-        String furnishing = request.getFurnishing() != null ? request.getFurnishing() : "all";
+        String propertyType = request.getPropertyType() != null
+                ? com.rentfair.util.SearchInputValidator.validateMaxLength(
+                request.getPropertyType(), com.rentfair.util.SearchInputValidator.MAX_PROPERTY_TYPE_LENGTH, "propertyType")
+                : "all";
+        String furnishing = request.getFurnishing() != null
+                ? com.rentfair.util.SearchInputValidator.validateMaxLength(
+                request.getFurnishing(), com.rentfair.util.SearchInputValidator.MAX_FURNISHING_LENGTH, "furnishing")
+                : "all";
 
         for (String location : validLocations) {
             RentalSearchRequest searchRequest = new RentalSearchRequest(

@@ -4,6 +4,7 @@ import com.rentfair.dto.MarketBaselineDto;
 import com.rentfair.dto.RentalListingDto;
 import com.rentfair.model.RentalListingEntity;
 import com.rentfair.repository.RentalListingRepository;
+import com.rentfair.util.SearchInputValidator;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -29,12 +30,16 @@ public class MarketBaselineService {
      * Does not use prototype/mock values in the analysis path.
      */
     public MarketBaselineDto getBaseline(String locality, Integer bhk) {
+        SearchInputValidator.validateBhk(bhk);
+
         String cleanLocality = "Whitefield";
         String cleanCity = null;
 
         if (locality != null && !locality.trim().isEmpty()) {
-            String[] parts = locality.split(",");
-            cleanLocality = parts[0].trim();
+            String validatedFullLocality = SearchInputValidator.validateMaxLength(
+                    locality, SearchInputValidator.MAX_LOCATION_LENGTH, "locality");
+            String[] parts = validatedFullLocality.split(",");
+            cleanLocality = SearchInputValidator.validateLocation(parts[0], "locality");
             if (parts.length > 1) {
                 String candidateCity = parts[parts.length - 1].trim();
                 if (!candidateCity.equalsIgnoreCase(cleanLocality) && !candidateCity.isEmpty()) {
@@ -44,6 +49,7 @@ public class MarketBaselineService {
         }
 
         Integer bedroomCount = (bhk != null && bhk > 0) ? bhk : null;
+        String escapedLocality = SearchInputValidator.escapeLikePattern(cleanLocality);
 
         MarketBaselineDto dto = new MarketBaselineDto();
         dto.setLocality(cleanLocality);
@@ -52,15 +58,15 @@ public class MarketBaselineService {
         dto.setGeneratedAt(Instant.now().toString());
 
         // 1. Fetch listings with valid rent from repository
-        List<RentalListingEntity> validEntities = rentalListingRepository.findValidListingsByLocalityAndBhk(cleanLocality, bedroomCount);
+        List<RentalListingEntity> validEntities = rentalListingRepository.findValidListingsByLocalityAndBhk(escapedLocality, bedroomCount);
         if (validEntities.isEmpty() && bedroomCount != null) {
-            validEntities = rentalListingRepository.findValidListingsByLocalityAndBhk(cleanLocality, null);
+            validEntities = rentalListingRepository.findValidListingsByLocalityAndBhk(escapedLocality, null);
         }
 
         // Also fetch total listings for locality & BHK to establish source listing count
-        List<RentalListingEntity> allEntities = rentalListingRepository.findAllListingsByLocalityAndBhk(cleanLocality, bedroomCount);
+        List<RentalListingEntity> allEntities = rentalListingRepository.findAllListingsByLocalityAndBhk(escapedLocality, bedroomCount);
         if ((allEntities == null || allEntities.isEmpty()) && bedroomCount != null) {
-            allEntities = rentalListingRepository.findAllListingsByLocalityAndBhk(cleanLocality, null);
+            allEntities = rentalListingRepository.findAllListingsByLocalityAndBhk(escapedLocality, null);
         }
 
         int totalCount = allEntities != null ? allEntities.size() : 0;

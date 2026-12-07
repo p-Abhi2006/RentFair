@@ -70,6 +70,27 @@ public class RentalSearchService {
             "(#request.maxArea != null ? #request.maxArea : 'none') + '-' + " +
             "(#request.sortBy != null && !#request.sortBy.trim().isEmpty() ? #request.sortBy.trim().toLowerCase() : 'fairness')")
     public List<RentalListingDto> search(RentalSearchRequest request) {
+        if (request == null) {
+            throw new com.rentfair.exception.InvalidSearchParameterException("Search request must not be null.");
+        }
+        if (request.getLocation() != null && !request.getLocation().trim().isEmpty()) {
+            com.rentfair.util.SearchInputValidator.validateLocation(request.getLocation(), "location");
+        }
+        com.rentfair.util.SearchInputValidator.validateMaxLength(
+                request.getBhk(), com.rentfair.util.SearchInputValidator.MAX_BHK_LENGTH, "bhk");
+        com.rentfair.util.SearchInputValidator.validateMaxLength(
+                request.getPropertyType(), com.rentfair.util.SearchInputValidator.MAX_PROPERTY_TYPE_LENGTH, "propertyType");
+        com.rentfair.util.SearchInputValidator.validateMaxLength(
+                request.getFurnishing(), com.rentfair.util.SearchInputValidator.MAX_FURNISHING_LENGTH, "furnishing");
+        com.rentfair.util.SearchInputValidator.validateMaxLength(
+                request.getSortBy(), com.rentfair.util.SearchInputValidator.MAX_SORT_BY_LENGTH, "sortBy");
+        com.rentfair.util.SearchInputValidator.validateNumericBounds(
+                request.getMinRent(), request.getMaxRent(),
+                com.rentfair.util.SearchInputValidator.MAX_RENT, "minRent", "maxRent");
+        com.rentfair.util.SearchInputValidator.validateNumericBounds(
+                request.getMinArea(), request.getMaxArea(),
+                com.rentfair.util.SearchInputValidator.MAX_AREA_SQFT, "minArea", "maxArea");
+
         String searchQuery = queryBuilder.buildQuery(request);
         log.info("Executing rental search with generated query: '{}'", searchQuery);
 

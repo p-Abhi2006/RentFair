@@ -1,14 +1,34 @@
 package com.rentfair.dto;
 
+import com.rentfair.util.SearchInputValidator;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
 import java.util.List;
 
 public class LocationComparisonRequest {
 
-    private List<String> locations;
+    @NotNull(message = "Locations list must be provided.")
+    private List<@Size(max = SearchInputValidator.MAX_LOCATION_LENGTH, message = "location must not exceed 100 characters") String> locations;
+
+    @Min(value = 0, message = "bhk must be non-negative")
+    @Max(value = SearchInputValidator.MAX_BHK_COUNT, message = "bhk must not exceed 20")
     private Integer bhk;
+
+    @Size(max = SearchInputValidator.MAX_PROPERTY_TYPE_LENGTH, message = "propertyType must not exceed 50 characters")
     private String propertyType;
+
+    @Size(max = SearchInputValidator.MAX_FURNISHING_LENGTH, message = "furnishing must not exceed 50 characters")
     private String furnishing;
+
+    @Min(value = 0, message = "minArea must be non-negative")
+    @Max(value = SearchInputValidator.MAX_AREA_SQFT, message = "minArea exceeds maximum allowed value")
     private Integer minArea;
+
+    @Min(value = 0, message = "maxArea must be non-negative")
+    @Max(value = SearchInputValidator.MAX_AREA_SQFT, message = "maxArea exceeds maximum allowed value")
     private Integer maxArea;
 
     public LocationComparisonRequest() {}

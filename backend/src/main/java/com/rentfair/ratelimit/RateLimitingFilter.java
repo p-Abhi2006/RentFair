@@ -73,7 +73,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         String uri = request.getRequestURI();
         RateLimitTier tier = mapUriToTier(uri);
 
-        // If no rate-limiting tier applies, or if it is the comparison tier (handled at controller level), continue
+        // If no rate-limiting tier applies (non-API routes), or if it is the comparison tier (handled at controller level), continue
         if (tier == null || tier == RateLimitTier.COMPARISON) {
             filterChain.doFilter(request, response);
             return;
@@ -94,57 +94,119 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    /**
+     * Normalizes an incoming request URI by stripping query parameters, collapsing repeated slashes
+     * and trailing slashes, and stripping per-segment matrix parameters ({@code ;...}) so path
+     * variations cannot bypass rate limiting. Matrix-only segments (for example {@code /;x=1/})
+     * are preserved as an explicit {@code ;} sentinel segment so malformed prefixes cannot vanish
+     * or remap into privileged or exempt routes.
+     */
+    public String normalizeUri(String uri) {
+        if (uri == null) {
+            return null;
+        }
+        int queryIdx = uri.indexOf('?');
+        String path = queryIdx >= 0 ? uri.substring(0, queryIdx) : uri;
+        if (path.isEmpty()) {
+            return "/";
+        }
+
+        String[] rawSegments = path.split("/");
+        List<String> normalizedSegments = new java.util.ArrayList<>(rawSegments.length);
+        for (String segment : rawSegments) {
+            if (segment.isEmpty()) {
+                continue;
+            }
+            // Strip raw or percent-encoded matrix parameters (;param=val or %3Bparam=val)
+            String decodedSemicolon = segment.replace("%3B", ";").replace("%3b", ";");
+            int semiIdx = decodedSemicolon.indexOf(';');
+            String cleanSegment = semiIdx >= 0 ? decodedSemicolon.substring(0, semiIdx) : decodedSemicolon;
+            normalizedSegments.add(cleanSegment.isEmpty() ? ";" : cleanSegment);
+        }
+
+        if (normalizedSegments.isEmpty()) {
+            return "/";
+        }
+        return "/" + String.join("/", normalizedSegments);
+    }
+
+    /**
+     * Maps normalized request URIs to their designated RateLimitTier.
+     * Unmatched {@code /api/**} routes (including malformed prefix variations such as
+     * {@code /;x=1/api/...}) fail closed to {@link RateLimitTier#DATABASE}.
+     */
     public RateLimitTier mapUriToTier(String uri) {
         if (uri == null) {
             return null;
         }
 
+        String normalized = normalizeUri(uri);
+
         // Tier 4: Health Check Probes (aggregate, liveness, and readiness endpoints)
-        if (uri.equals("/api/health") || uri.startsWith("/api/health/")
-                || uri.equals("/api/v1/health") || uri.startsWith("/api/v1/health/")
-                || uri.equals("/health") || uri.startsWith("/health/")) {
+        if (matchesPathOrSubtree(normalized, "/api/health")
+                || matchesPathOrSubtree(normalized, "/api/v1/health")
+                || matchesPathOrSubtree(normalized, "/health")) {
             return RateLimitTier.HEALTH;
         }
 
         // Tier 1: Market Comparison (bypassed in filter for controller weighted handling)
-        if (uri.startsWith("/api/v1/market-comparison") || uri.startsWith("/api/market-comparison")) {
+        if (matchesPathOrSubtree(normalized, "/api/v1/market-comparison")
+                || matchesPathOrSubtree(normalized, "/api/market-comparison")) {
             return RateLimitTier.COMPARISON;
         }
 
         // Tier 2: Rental Search & Market Baseline
-        if (uri.equals("/api/rentals/search")
-                || uri.equals("/api/v1/rentals")
-                || uri.equals("/api/v1/rentals/")
-                || uri.equals("/api/v1/market-baseline")
-                || uri.equals("/api/market-baseline")) {
+        if (normalized.equals("/api/rentals/search")
+                || normalized.equals("/api/v1/rentals")
+                || normalized.equals("/api/v1/market-baseline")
+                || normalized.equals("/api/market-baseline")) {
             return RateLimitTier.SEARCH;
         }
 
         // Tier 3: Database & Detail Lookups
-        if (uri.startsWith("/api/v1/rentals/")) {
+        if (normalized.startsWith("/api/v1/rentals/")) {
             return RateLimitTier.DATABASE;
         }
 
         // Tier 5: AI Financial Advisor (Diagnosis, Q&A & Advisor Stress-Test Alias)
-        if (uri.startsWith("/api/v1/finance/advisor") || uri.startsWith("/api/finance/advisor")
-                || uri.startsWith("/api/v2/finance/advisor")) {
+        if (matchesPathOrSubtree(normalized, "/api/v1/finance/advisor")
+                || matchesPathOrSubtree(normalized, "/api/finance/advisor")
+                || matchesPathOrSubtree(normalized, "/api/v2/finance/advisor")) {
             return RateLimitTier.AI_ADVISOR;
         }
 
         // Tier 6: Deterministic Finance Calculators (Budget, Affordability & Stress Test)
-        if (matchesFinanceResource(uri, "budget")
-                || matchesFinanceResource(uri, "affordability")
-                || matchesFinanceResource(uri, "stress-test")) {
+        if (matchesFinanceResource(normalized, "budget")
+                || matchesFinanceResource(normalized, "affordability")
+                || matchesFinanceResource(normalized, "stress-test")) {
             return RateLimitTier.FINANCE;
+        }
+
+        // Fail closed for any other /api/** endpoint or leading matrix-prefixed /;/api/** path
+        // so unknown or malformed routes cannot bypass rate limiting or gain privileged tiers.
+        if (targetsApiNamespace(normalized)) {
+            return RateLimitTier.DATABASE;
         }
 
         return null;
     }
 
-    private boolean matchesFinanceResource(String uri, String resource) {
+    private boolean targetsApiNamespace(String normalized) {
+        String candidate = normalized;
+        while (candidate.startsWith("/;/")) {
+            candidate = candidate.substring(2);
+        }
+        return candidate.equals("/api") || candidate.startsWith("/api/");
+    }
+
+    private boolean matchesPathOrSubtree(String normalizedUri, String basePath) {
+        return normalizedUri.equals(basePath) || normalizedUri.startsWith(basePath + "/");
+    }
+
+    private boolean matchesFinanceResource(String normalizedUri, String resource) {
         for (String prefix : List.of("/api/v1/finance/", "/api/v2/finance/", "/api/finance/")) {
             String base = prefix + resource;
-            if (uri.equals(base) || uri.startsWith(base + "/")) {
+            if (matchesPathOrSubtree(normalizedUri, base)) {
                 return true;
             }
         }

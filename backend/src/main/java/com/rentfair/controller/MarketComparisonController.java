@@ -6,7 +6,9 @@ import com.rentfair.exception.InvalidSearchParameterException;
 import com.rentfair.ratelimit.ClientIpResolver;
 import com.rentfair.ratelimit.RateLimitService;
 import com.rentfair.service.MultiLocalitySearchService;
+import com.rentfair.util.SearchInputValidator;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -47,7 +49,7 @@ public class MarketComparisonController {
      */
     @PostMapping({"/api/v1/market-comparison", "/api/market-comparison"})
     public ResponseEntity<LocationComparisonResponse> compareMarketsPost(
-            @RequestBody LocationComparisonRequest request,
+            @Valid @RequestBody LocationComparisonRequest request,
             HttpServletRequest httpRequest
     ) {
         if (request == null) {
@@ -60,7 +62,7 @@ public class MarketComparisonController {
 
         List<String> validLocations = request.getLocations().stream()
                 .filter(s -> s != null && !s.trim().isEmpty())
-                .map(String::trim)
+                .map(s -> SearchInputValidator.validateLocation(s, "location"))
                 .distinct()
                 .toList();
 
@@ -70,19 +72,14 @@ public class MarketComparisonController {
             );
         }
 
-        // Validate optional filter parameters
-        if (request.getBhk() != null && request.getBhk() < 0) {
-            throw new InvalidSearchParameterException("BHK must be non-negative.");
-        }
-        if (request.getMinArea() != null && request.getMinArea() < 0) {
-            throw new InvalidSearchParameterException("minArea must be a positive number.");
-        }
-        if (request.getMaxArea() != null && request.getMaxArea() < 0) {
-            throw new InvalidSearchParameterException("maxArea must be a positive number.");
-        }
-        if (request.getMinArea() != null && request.getMaxArea() != null && request.getMinArea() > request.getMaxArea()) {
-            throw new InvalidSearchParameterException("minArea cannot be greater than maxArea.");
-        }
+        // Validate optional filter parameters before rate-limit consumption
+        SearchInputValidator.validateBhk(request.getBhk());
+        SearchInputValidator.validateMaxLength(
+                request.getPropertyType(), SearchInputValidator.MAX_PROPERTY_TYPE_LENGTH, "propertyType");
+        SearchInputValidator.validateMaxLength(
+                request.getFurnishing(), SearchInputValidator.MAX_FURNISHING_LENGTH, "furnishing");
+        SearchInputValidator.validateNumericBounds(
+                request.getMinArea(), request.getMaxArea(), SearchInputValidator.MAX_AREA_SQFT, "minArea", "maxArea");
 
         // Consume weighted rate-limit tokens ONLY after all validations pass
         if (rateLimitService != null && clientIpResolver != null) {
@@ -127,15 +124,18 @@ public class MarketComparisonController {
         // 1. Extract and validate locations
         List<String> locs;
         if (locations != null && !locations.trim().isEmpty()) {
+            SearchInputValidator.validateMaxLength(
+                    locations, 5 * (SearchInputValidator.MAX_LOCATION_LENGTH + 2), "locations");
             locs = Arrays.stream(locations.split(","))
                     .map(String::trim)
                     .filter(s -> !s.isEmpty())
+                    .map(s -> SearchInputValidator.validateLocation(s, "location"))
                     .distinct()
                     .toList();
         } else if (locationList != null && !locationList.isEmpty()) {
             locs = locationList.stream()
-                    .map(String::trim)
-                    .filter(s -> !s.isEmpty())
+                    .filter(s -> s != null && !s.trim().isEmpty())
+                    .map(s -> SearchInputValidator.validateLocation(s, "location"))
                     .distinct()
                     .toList();
         } else {
@@ -149,28 +149,25 @@ public class MarketComparisonController {
         }
 
         // 2. Parse and validate BHK before token consumption
+        String validatedBhkStr = SearchInputValidator.validateMaxLength(
+                bhk, SearchInputValidator.MAX_BHK_LENGTH, "bhk");
         Integer parsedBhk = null;
-        if (bhk != null && !bhk.trim().isEmpty() && !bhk.trim().equalsIgnoreCase("all")) {
+        if (validatedBhkStr != null && !validatedBhkStr.isEmpty() && !validatedBhkStr.equalsIgnoreCase("all")) {
             try {
-                parsedBhk = Integer.parseInt(bhk.trim());
-                if (parsedBhk < 0) {
-                    throw new InvalidSearchParameterException("Invalid BHK parameter: " + bhk);
-                }
+                parsedBhk = Integer.parseInt(validatedBhkStr);
+                SearchInputValidator.validateBhk(parsedBhk);
             } catch (NumberFormatException e) {
-                throw new InvalidSearchParameterException("Invalid BHK parameter: " + bhk);
+                throw new InvalidSearchParameterException("Invalid BHK parameter: " + validatedBhkStr);
             }
         }
 
-        // 3. Validate Area filters before token consumption
-        if (minArea != null && minArea < 0) {
-            throw new InvalidSearchParameterException("minArea must be a positive number.");
-        }
-        if (maxArea != null && maxArea < 0) {
-            throw new InvalidSearchParameterException("maxArea must be a positive number.");
-        }
-        if (minArea != null && maxArea != null && minArea > maxArea) {
-            throw new InvalidSearchParameterException("minArea cannot be greater than maxArea.");
-        }
+        // 3. Validate string and area filters before token consumption
+        String validatedPropertyType = SearchInputValidator.validateMaxLength(
+                propertyType, SearchInputValidator.MAX_PROPERTY_TYPE_LENGTH, "propertyType");
+        String validatedFurnishing = SearchInputValidator.validateMaxLength(
+                furnishing, SearchInputValidator.MAX_FURNISHING_LENGTH, "furnishing");
+        SearchInputValidator.validateNumericBounds(
+                minArea, maxArea, SearchInputValidator.MAX_AREA_SQFT, "minArea", "maxArea");
 
         // 4. Consume weighted rate-limit tokens ONLY after all validations pass
         if (rateLimitService != null && clientIpResolver != null) {
@@ -181,8 +178,8 @@ public class MarketComparisonController {
         LocationComparisonRequest request = new LocationComparisonRequest(
                 locs,
                 parsedBhk,
-                propertyType,
-                furnishing,
+                validatedPropertyType,
+                validatedFurnishing,
                 minArea,
                 maxArea
         );

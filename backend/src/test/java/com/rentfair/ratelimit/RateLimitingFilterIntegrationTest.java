@@ -402,4 +402,157 @@ class RateLimitingFilterIntegrationTest {
                 .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")))
                 .andExpect(jsonPath("$.path", is("/api/v1/finance/stress-test")));
     }
+
+    @Test
+    @DisplayName("Matrix parameters, trailing slashes, and repeated slashes cannot bypass rate-limit buckets")
+    void matrixParamsAndSlashVariationsCannotBypassRateLimiting() throws Exception {
+        Mockito.when(serpApiClient.search(anyString())).thenReturn(new SerpApiResponse());
+
+        // Search tier capacity is 3; alternate raw and matrix-param / slash variants on the same IP
+        String searchIp = "192.168.100.90";
+        mockMvc.perform(get("/api/rentals/search;x=1").param("location", "Whitefield")
+                        .with(req -> { req.setRemoteAddr(searchIp); return req; }))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/market-baseline;x=1").param("locality", "Whitefield")
+                        .with(req -> { req.setRemoteAddr(searchIp); return req; }))
+                .andExpect(status().isOk());
+        // Trailing slash route hits Spring MVC 404 after consuming the shared SEARCH bucket token
+        mockMvc.perform(get("/api/rentals/search/").param("location", "Whitefield")
+                        .with(req -> { req.setRemoteAddr(searchIp); return req; }))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/rentals/search;bypass=true").param("location", "Whitefield")
+                        .with(req -> { req.setRemoteAddr(searchIp); return req; }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")));
+
+        // Finance tier capacity is 3 with matrix parameter inside path segment
+        String financeIp = "192.168.100.91";
+        String budgetPayload = "{\"monthlyIncome\":95000,\"customHousingRatioPercentage\":30}";
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(post("/api/v1/finance/budget;x=1/calculate")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(budgetPayload)
+                            .with(req -> { req.setRemoteAddr(financeIp); return req; }))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(post("/api/v1/finance/budget;x=1/calculate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(budgetPayload)
+                        .with(req -> { req.setRemoteAddr(financeIp); return req; }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")));
+
+        // Comparison tier bypasses filter cleanly even with matrix parameter, and still throttles in controller (capacity=4)
+        String comparisonIp = "192.168.100.92";
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(get("/api/v1/market-comparison;x=1")
+                            .param("locations", "Whitefield,Marathahalli")
+                            .param("bhk", "2")
+                            .with(req -> { req.setRemoteAddr(comparisonIp); return req; }))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(get("/api/v1/market-comparison;x=1")
+                        .param("locations", "Whitefield,Marathahalli")
+                        .param("bhk", "2")
+                        .with(req -> { req.setRemoteAddr(comparisonIp); return req; }))
+                .andExpect(status().isTooManyRequests());
+
+        // Advisor path with matrix param on version segment still maps to AI_ADVISOR (verify filter tier mapping directly too)
+        RateLimitingFilter filter = new RateLimitingFilter(null, null);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/v1;x=1/finance/advisor/diagnose"))
+                .isEqualTo(RateLimitTier.AI_ADVISOR);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/v1/rentals/search;foo=bar"))
+                .isEqualTo(RateLimitTier.DATABASE); // /api/v1/rentals/{id} detail lookup
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/v1/rentals;foo=bar/"))
+                .isEqualTo(RateLimitTier.SEARCH);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/health"))
+                .isEqualTo(RateLimitTier.HEALTH);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/health;check=1"))
+                .isEqualTo(RateLimitTier.HEALTH);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/v1/market-comparison"))
+                .isEqualTo(RateLimitTier.COMPARISON);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/unmapped/future-endpoint"))
+                .isEqualTo(RateLimitTier.DATABASE);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/;x=1/api/unknown"))
+                .isEqualTo(RateLimitTier.DATABASE);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/%3Bx=1/api/unknown"))
+                .isEqualTo(RateLimitTier.DATABASE);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/;x=1/api/v1/rentals/search"))
+                .isEqualTo(RateLimitTier.DATABASE);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/;x=1/api/v1/finance/advisor/diagnose"))
+                .isEqualTo(RateLimitTier.DATABASE);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/;x=1/api/v1/market-comparison"))
+                .isEqualTo(RateLimitTier.DATABASE);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/;x=1/health"))
+                .isEqualTo(RateLimitTier.DATABASE);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/api/%3Bx=1/health"))
+                .isEqualTo(RateLimitTier.DATABASE);
+        org.assertj.core.api.Assertions.assertThat(filter.mapUriToTier("/index.html"))
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("Matrix-only path segments fail closed through servlet filter without exempting or bypassing")
+    void matrixOnlySegmentsFailClosedInServletFilter() throws Exception {
+        // 1. /;x=1/api/unknown must be rate-limited under DATABASE (capacity=3) -> 4th fails with 429
+        String malformedUnknownIp = "192.168.100.96";
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(get("/;x=1/api/unknown")
+                            .with(req -> { req.setRemoteAddr(malformedUnknownIp); return req; }))
+                    .andExpect(status().isNotFound());
+        }
+        mockMvc.perform(get("/;x=1/api/unknown")
+                        .with(req -> { req.setRemoteAddr(malformedUnknownIp); return req; }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")));
+
+        // 2. /;x=1/api/v1/rentals/search must fail closed to DATABASE (capacity=3) -> 4th fails with 429
+        String malformedSearchIp = "192.168.100.97";
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(get("/;x=1/api/v1/rentals/search")
+                            .with(req -> { req.setRemoteAddr(malformedSearchIp); return req; }))
+                    .andExpect(status().isNotFound());
+        }
+        mockMvc.perform(get("/;x=1/api/v1/rentals/search")
+                        .with(req -> { req.setRemoteAddr(malformedSearchIp); return req; }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")));
+
+        // 3. /api/;x=1/health must NOT consume HEALTH tier; shares DATABASE bucket (3) -> 4th request hits 429,
+        // while a legitimate /api/health request on another IP succeeds normally under HEALTH tier
+        String malformedHealthIp = "192.168.100.98";
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(get("/api/;x=1/health")
+                            .with(req -> { req.setRemoteAddr(malformedHealthIp); return req; }))
+                    .andExpect(status().isNotFound());
+        }
+        mockMvc.perform(get("/api/;x=1/health")
+                        .with(req -> { req.setRemoteAddr(malformedHealthIp); return req; }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")));
+
+        // Normal /api/health remains 200 OK even on the same IP whose DATABASE bucket is exhausted
+        mockMvc.perform(get("/api/health")
+                        .with(req -> { req.setRemoteAddr(malformedHealthIp); return req; }))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Unmatched /api/** endpoints fail closed to DATABASE rate limit instead of bypassing")
+    void unmatchedApiRoutesFailClosedToDatabaseTier() throws Exception {
+        String clientIp = "192.168.100.95";
+
+        // Capacity for DATABASE is 3: requests to unmapped /api/** return 404 for first 3, then 429 on 4th
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(get("/api/v1/unmapped-probe")
+                            .with(req -> { req.setRemoteAddr(clientIp); return req; }))
+                    .andExpect(status().isNotFound());
+        }
+
+        mockMvc.perform(get("/api/v1/unmapped-probe")
+                        .with(req -> { req.setRemoteAddr(clientIp); return req; }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.error", is("RATE_LIMIT_EXCEEDED")));
+    }
 }

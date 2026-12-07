@@ -4,6 +4,7 @@ import com.rentfair.dto.RentalListingDto;
 import com.rentfair.dto.RentalSearchRequest;
 import com.rentfair.exception.InvalidSearchParameterException;
 import com.rentfair.service.RentalSearchService;
+import com.rentfair.util.SearchInputValidator;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -39,31 +40,34 @@ public class RentalSearchController {
             @RequestParam(required = false, defaultValue = "all") String furnishing,
             @RequestParam(required = false, defaultValue = "fairness") String sortBy
     ) {
-        String effectiveLocation = (location != null && !location.trim().isEmpty())
+        String rawEffectiveLocation = (location != null && !location.trim().isEmpty())
                 ? location
                 : ((locality != null && !locality.trim().isEmpty()) ? locality : "Whitefield, Bangalore");
 
-        // Validate search parameters
-        if (minRent != null && minRent < 0) {
-            throw new InvalidSearchParameterException("minRent must be a positive number.");
-        }
-        if (maxRent != null && maxRent < 0) {
-            throw new InvalidSearchParameterException("maxRent must be a positive number.");
-        }
-        if (minRent != null && maxRent != null && minRent > maxRent) {
-            throw new InvalidSearchParameterException("minRent cannot be greater than maxRent.");
-        }
+        String effectiveLocation = SearchInputValidator.validateLocation(rawEffectiveLocation, "location");
+        String validatedBhk = SearchInputValidator.validateMaxLength(bhk, SearchInputValidator.MAX_BHK_LENGTH, "bhk");
+        String validatedPropertyType = SearchInputValidator.validateMaxLength(
+                propertyType, SearchInputValidator.MAX_PROPERTY_TYPE_LENGTH, "propertyType");
+        String validatedFurnishing = SearchInputValidator.validateMaxLength(
+                furnishing, SearchInputValidator.MAX_FURNISHING_LENGTH, "furnishing");
+        String validatedSortBy = SearchInputValidator.validateMaxLength(
+                sortBy, SearchInputValidator.MAX_SORT_BY_LENGTH, "sortBy");
+
+        SearchInputValidator.validateNumericBounds(
+                minRent, maxRent, SearchInputValidator.MAX_RENT, "minRent", "maxRent");
+        SearchInputValidator.validateNumericBounds(
+                minArea, maxArea, SearchInputValidator.MAX_AREA_SQFT, "minArea", "maxArea");
 
         RentalSearchRequest request = new RentalSearchRequest(
                 effectiveLocation,
-                bhk,
-                propertyType,
+                validatedBhk,
+                validatedPropertyType,
                 minRent,
                 maxRent,
                 minArea,
                 maxArea,
-                furnishing,
-                sortBy
+                validatedFurnishing,
+                validatedSortBy
         );
 
         List<RentalListingDto> results = rentalSearchService.search(request);
@@ -81,10 +85,15 @@ public class RentalSearchController {
             return ResponseEntity.ok(List.of());
         }
 
-        List<String> idList = Arrays.stream(ids.split(","))
+        if (ids.length() > SearchInputValidator.MAX_COMPARE_IDS * (SearchInputValidator.MAX_LISTING_ID_LENGTH + 2)) {
+            throw new InvalidSearchParameterException("ids parameter exceeds maximum allowed length.");
+        }
+
+        List<String> rawIds = Arrays.stream(ids.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toList();
+        List<String> idList = SearchInputValidator.validateListingIdList(rawIds);
 
         List<RentalListingDto> matched = rentalListingRepository.findAllById(idList).stream()
                 .map(this::mapEntityToDto)
@@ -98,7 +107,8 @@ public class RentalSearchController {
      */
     @GetMapping("/api/v1/rentals/{id}")
     public ResponseEntity<RentalListingDto> getListingById(@PathVariable String id) {
-        return rentalListingRepository.findById(id)
+        String validatedId = SearchInputValidator.validateListingId(id);
+        return rentalListingRepository.findById(validatedId)
                 .map(this::mapEntityToDto)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
