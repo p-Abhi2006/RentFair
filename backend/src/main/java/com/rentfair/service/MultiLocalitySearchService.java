@@ -4,7 +4,9 @@ import com.rentfair.client.SerpApiClient;
 import com.rentfair.client.dto.SerpApiResponse;
 import com.rentfair.dto.*;
 import com.rentfair.exception.InvalidSearchParameterException;
-import com.rentfair.model.RentalListingEntity;
+import com.rentfair.exception.MissingApiKeyException;
+import com.rentfair.exception.SerpApiNetworkException;
+import com.rentfair.exception.SerpApiRateLimitException;
 import com.rentfair.model.SearchQueryEntity;
 import com.rentfair.repository.RentalListingRepository;
 import com.rentfair.repository.SearchQueryRepository;
@@ -12,6 +14,7 @@ import com.rentfair.util.RentalQueryBuilder;
 import com.rentfair.util.SerpApiResultParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -25,7 +28,7 @@ public class MultiLocalitySearchService {
     private final RentalQueryBuilder queryBuilder;
     private final SerpApiResultParser resultParser;
     private final SearchQueryRepository searchQueryRepository;
-    private final RentalListingRepository rentalListingRepository;
+    private final RentalListingPersistenceService listingPersistenceService;
     private final MarketComparisonService marketComparisonService;
 
     public MultiLocalitySearchService(SerpApiClient serpApiClient,
@@ -34,11 +37,22 @@ public class MultiLocalitySearchService {
                                       SearchQueryRepository searchQueryRepository,
                                       RentalListingRepository rentalListingRepository,
                                       MarketComparisonService marketComparisonService) {
+        this(serpApiClient, queryBuilder, resultParser, searchQueryRepository,
+                new RentalListingPersistenceService(rentalListingRepository), marketComparisonService);
+    }
+
+    @Autowired
+    public MultiLocalitySearchService(SerpApiClient serpApiClient,
+                                      RentalQueryBuilder queryBuilder,
+                                      SerpApiResultParser resultParser,
+                                      SearchQueryRepository searchQueryRepository,
+                                      RentalListingPersistenceService listingPersistenceService,
+                                      MarketComparisonService marketComparisonService) {
         this.serpApiClient = serpApiClient;
         this.queryBuilder = queryBuilder;
         this.resultParser = resultParser;
         this.searchQueryRepository = searchQueryRepository;
-        this.rentalListingRepository = rentalListingRepository;
+        this.listingPersistenceService = listingPersistenceService;
         this.marketComparisonService = marketComparisonService;
     }
 
@@ -110,10 +124,10 @@ public class MultiLocalitySearchService {
                             .toList();
                 }
 
-                // 4. Record search and persist listings for future baseline calculations
+                // 4. Record search and idempotently upsert listings for baseline calculations
                 saveLocalityQueryAndListings(query, searchRequest, listings);
 
-            } catch (Exception e) {
+            } catch (MissingApiKeyException | SerpApiRateLimitException | SerpApiNetworkException e) {
                 log.warn("Search failed for locality '{}' during comparison: {}", location, e.getMessage());
             }
 
@@ -125,44 +139,19 @@ public class MultiLocalitySearchService {
     }
 
     private void saveLocalityQueryAndListings(String query, RentalSearchRequest request, List<RentalListingDto> listings) {
-        try {
-            SearchQueryEntity queryLog = new SearchQueryEntity(
-                    query,
-                    request.getLocation(),
-                    request.getBhk(),
-                    request.getPropertyType(),
-                    request.getMinRent(),
-                    request.getMaxRent(),
-                    request.getMinArea(),
-                    request.getMaxArea(),
-                    request.getFurnishing(),
-                    listings.size()
-            );
-            searchQueryRepository.save(queryLog);
-
-            for (RentalListingDto dto : listings) {
-                RentalListingEntity entity = new RentalListingEntity();
-                entity.setId(dto.getId());
-                entity.setTitle(dto.getTitle());
-                entity.setSourcePlatform(dto.getSourcePlatform());
-                entity.setSourceUrl(dto.getSourceUrl());
-                entity.setSnippet(dto.getSnippet());
-                entity.setLocality(dto.getLocality());
-                entity.setSubLocality(dto.getSubLocality());
-                entity.setCity(dto.getCity());
-                entity.setRentAmount(dto.getRentAmount());
-                entity.setDepositAmount(dto.getDepositAmount());
-                entity.setBhk(dto.getBhk());
-                entity.setPropertyType(dto.getPropertyType());
-                entity.setCarpetAreaSqft(dto.getCarpetAreaSqft());
-                entity.setFurnishing(dto.getFurnishing());
-                entity.setBathrooms(dto.getBathrooms());
-                entity.setPricePerSqft(dto.getPricePerSqft());
-                entity.setImageUrl(dto.getImageUrl());
-                rentalListingRepository.save(entity);
-            }
-        } catch (Exception e) {
-            log.warn("Non-fatal database persistence warning for locality query: {}", e.getMessage());
-        }
+        SearchQueryEntity queryLog = new SearchQueryEntity(
+                query,
+                request.getLocation(),
+                request.getBhk(),
+                request.getPropertyType(),
+                request.getMinRent(),
+                request.getMaxRent(),
+                request.getMinArea(),
+                request.getMaxArea(),
+                request.getFurnishing(),
+                listings.size()
+        );
+        searchQueryRepository.save(queryLog);
+        listingPersistenceService.upsertListings(listings);
     }
 }

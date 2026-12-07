@@ -165,6 +165,7 @@ public class SerpApiResultParser {
 
         Set<String> seenUrls = new HashSet<>();
         Set<String> seenSecondarySignatures = new HashSet<>();
+        Set<String> seenIds = new HashSet<>();
 
         for (int i = 0; i < rawResults.size(); i++) {
             SerpApiOrganicResult raw = rawResults.get(i);
@@ -211,6 +212,10 @@ public class SerpApiResultParser {
                 }
             }
 
+            if (!seenIds.add(dto.getId())) {
+                continue; // Guard against intra-batch ID collision
+            }
+
             listings.add(dto);
         }
 
@@ -241,9 +246,11 @@ public class SerpApiResultParser {
 
         String rawLink = raw.getLink() != null ? raw.getLink().trim() : "";
         String normalizedUrl = normalizeUrl(rawLink);
-        dto.setId(generateDeterministicId(normalizedUrl.isEmpty() ? rawLink : normalizedUrl, position));
-        dto.setTitle(raw.getTitle() != null ? cleanText(raw.getTitle()) : "Rental Property");
-        dto.setSourceUrl(normalizedUrl.isEmpty() ? rawLink : normalizedUrl);
+        String effectiveUrl = normalizedUrl.isEmpty() ? rawLink : normalizedUrl;
+        String cleanedTitle = raw.getTitle() != null ? cleanText(raw.getTitle()) : "Rental Property";
+        dto.setId(generateDeterministicId(effectiveUrl, cleanedTitle, searchLocation, position));
+        dto.setTitle(cleanedTitle);
+        dto.setSourceUrl(effectiveUrl);
         dto.setSnippet(raw.getSnippet() != null ? cleanText(raw.getSnippet()) : "");
         dto.setImageUrl(raw.getThumbnail());
         dto.setSourcePlatform(detectSourcePlatform(dto.getSourceUrl(), raw.getSource(), raw.getDisplayedLink()));
@@ -640,12 +647,24 @@ public class SerpApiResultParser {
 
 
 
-    private String generateDeterministicId(String url, int index) {
+    private String generateDeterministicId(String effectiveUrl, String title, String searchLocation, int index) {
+        String url = effectiveUrl != null ? effectiveUrl.trim() : "";
+        String seed;
+        if (!url.isEmpty() && !isGenericPortalUrl(url)) {
+            // Canonical listing URL uniquely identifies the property regardless of search rank or locality
+            seed = "url:" + url;
+        } else {
+            // Generic portal or missing URLs must include title fingerprint, locality, and rank to avoid cross-search collisions
+            String titleFp = generateTitleFingerprint(title);
+            String loc = searchLocation != null ? searchLocation.trim().toLowerCase(Locale.ROOT) : "";
+            seed = "generic:" + url + "|" + titleFp + "|" + loc + "|" + index;
+        }
+
         try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] hash = md.digest((url + index).getBytes(StandardCharsets.UTF_8));
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] hash = md.digest(seed.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder();
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 8; i++) {
                 hex.append(String.format("%02x", hash[i]));
             }
             return "rf-serp-" + hex;

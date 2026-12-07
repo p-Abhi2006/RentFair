@@ -137,4 +137,72 @@ class SerpApiResultParserTest {
         assertNull(dto.getCarpetAreaSqft());
         assertNull(dto.getPricePerSqft(), "Price per sqft must be null if carpet area is missing");
     }
+
+    @Test
+    void testGenericPortalUrlsAcrossLocalitiesProduceDistinctIds() {
+        SerpApiOrganicResult indiranagar = new SerpApiOrganicResult();
+        indiranagar.setPosition(1);
+        indiranagar.setTitle("2 BHK Apartment for rent in Indiranagar");
+        indiranagar.setLink("https://www.magicbricks.com/");
+        indiranagar.setSnippet("Rent ₹38,000 per month. 1100 sq ft.");
+
+        SerpApiOrganicResult hsrLayout = new SerpApiOrganicResult();
+        hsrLayout.setPosition(1);
+        hsrLayout.setTitle("2 BHK Apartment for rent in HSR Layout");
+        hsrLayout.setLink("https://www.magicbricks.com/");
+        hsrLayout.setSnippet("Rent ₹32,000 per month. 1050 sq ft.");
+
+        List<RentalListingDto> indiranagarDtos = parser.parseResults(List.of(indiranagar), "Indiranagar", "2");
+        List<RentalListingDto> hsrDtos = parser.parseResults(List.of(hsrLayout), "HSR Layout", "2");
+
+        assertEquals(1, indiranagarDtos.size());
+        assertEquals(1, hsrDtos.size());
+        String id1 = indiranagarDtos.get(0).getId();
+        String id2 = hsrDtos.get(0).getId();
+
+        assertTrue(id1.matches("^rf-serp-[0-9a-f]{16}$"));
+        assertTrue(id2.matches("^rf-serp-[0-9a-f]{16}$"));
+        assertNotEquals(id1, id2, "Generic portal URLs with different listings/localities must not collide");
+    }
+
+    @Test
+    void testIdenticalCanonicalUrlsAcrossPositionsAndLocalitiesProduceSameCanonicalId() {
+        SerpApiOrganicResult indiranagarResult = new SerpApiOrganicResult();
+        indiranagarResult.setPosition(1);
+        indiranagarResult.setTitle("2 BHK Apartment near HSR border");
+        indiranagarResult.setLink("https://www.nobroker.in/property/2-bhk-apartment-hsr-border-12345");
+        indiranagarResult.setSnippet("Rent ₹36,000 per month. 1150 sq ft.");
+
+        SerpApiOrganicResult hsrResult = new SerpApiOrganicResult();
+        hsrResult.setPosition(4);
+        hsrResult.setTitle("2 BHK Apartment near HSR border");
+        hsrResult.setLink("https://www.nobroker.in/property/2-bhk-apartment-hsr-border-12345");
+        hsrResult.setSnippet("Rent ₹36,000 per month. 1150 sq ft.");
+
+        List<RentalListingDto> first = parser.parseResults(List.of(indiranagarResult), "Indiranagar", "2");
+        List<RentalListingDto> second = parser.parseResults(List.of(hsrResult), "HSR Layout", "2");
+
+        assertEquals(1, first.size());
+        assertEquals(1, second.size());
+        assertEquals(first.get(0).getId(), second.get(0).getId());
+        assertTrue(first.get(0).getId().matches("^rf-serp-[0-9a-f]{16}$"));
+    }
+
+    @Test
+    void testIntraBatchDuplicateCanonicalResultsAreDeduplicated() {
+        SerpApiOrganicResult first = new SerpApiOrganicResult();
+        first.setPosition(1);
+        first.setTitle("2 BHK Flat in Indiranagar");
+        first.setLink("https://www.nobroker.in/property/unique-listing-9988");
+        first.setSnippet("Rent ₹40,000 per month. 1200 sq ft.");
+
+        SerpApiOrganicResult duplicate = new SerpApiOrganicResult();
+        duplicate.setPosition(2);
+        duplicate.setTitle("2 BHK Flat in Indiranagar");
+        duplicate.setLink("https://www.nobroker.in/property/unique-listing-9988");
+        duplicate.setSnippet("Rent ₹40,000 per month. 1200 sq ft.");
+
+        List<RentalListingDto> dtos = parser.parseResults(List.of(first, duplicate), "Indiranagar", "2");
+        assertEquals(1, dtos.size(), "Duplicate listings within a single SERP batch must be deduplicated");
+    }
 }

@@ -4,7 +4,6 @@ import com.rentfair.client.SerpApiClient;
 import com.rentfair.client.dto.SerpApiResponse;
 import com.rentfair.dto.RentalListingDto;
 import com.rentfair.dto.RentalSearchRequest;
-import com.rentfair.model.RentalListingEntity;
 import com.rentfair.model.SearchQueryEntity;
 import com.rentfair.repository.RentalListingRepository;
 import com.rentfair.repository.SearchQueryRepository;
@@ -12,6 +11,7 @@ import com.rentfair.util.RentalQueryBuilder;
 import com.rentfair.util.SerpApiResultParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
@@ -28,7 +28,7 @@ public class RentalSearchService {
     private final SerpApiResultParser resultParser;
     private final FairnessEngineService fairnessEngineService;
     private final SearchQueryRepository searchQueryRepository;
-    private final RentalListingRepository rentalListingRepository;
+    private final RentalListingPersistenceService listingPersistenceService;
 
     public RentalSearchService(SerpApiClient serpApiClient,
                                RentalQueryBuilder queryBuilder,
@@ -36,12 +36,23 @@ public class RentalSearchService {
                                FairnessEngineService fairnessEngineService,
                                SearchQueryRepository searchQueryRepository,
                                RentalListingRepository rentalListingRepository) {
+        this(serpApiClient, queryBuilder, resultParser, fairnessEngineService,
+                searchQueryRepository, new RentalListingPersistenceService(rentalListingRepository));
+    }
+
+    @Autowired
+    public RentalSearchService(SerpApiClient serpApiClient,
+                               RentalQueryBuilder queryBuilder,
+                               SerpApiResultParser resultParser,
+                               FairnessEngineService fairnessEngineService,
+                               SearchQueryRepository searchQueryRepository,
+                               RentalListingPersistenceService listingPersistenceService) {
         this.serpApiClient = serpApiClient;
         this.queryBuilder = queryBuilder;
         this.resultParser = resultParser;
         this.fairnessEngineService = fairnessEngineService;
         this.searchQueryRepository = searchQueryRepository;
-        this.rentalListingRepository = rentalListingRepository;
+        this.listingPersistenceService = listingPersistenceService;
     }
 
     /**
@@ -95,59 +106,21 @@ public class RentalSearchService {
                 .sorted(getComparator(request.getSortBy()))
                 .toList();
 
-        // 4. Record search query in database for audit and tracking
-        try {
-            SearchQueryEntity queryLog = new SearchQueryEntity(
-                    searchQuery,
-                    request.getLocation(),
-                    request.getBhk(),
-                    request.getPropertyType(),
-                    request.getMinRent(),
-                    request.getMaxRent(),
-                    request.getMinArea(),
-                    request.getMaxArea(),
-                    request.getFurnishing(),
-                    filtered.size()
-            );
-            searchQueryRepository.save(queryLog);
-
-            // Persist all results to database
-            for (RentalListingDto dto : filtered) {
-                RentalListingEntity entity = new RentalListingEntity();
-                entity.setId(dto.getId());
-                entity.setTitle(dto.getTitle());
-                entity.setSourcePlatform(dto.getSourcePlatform());
-                entity.setSourceUrl(dto.getSourceUrl());
-                entity.setSnippet(dto.getSnippet());
-                entity.setLocality(dto.getLocality());
-                entity.setSubLocality(dto.getSubLocality());
-                entity.setCity(dto.getCity());
-                entity.setRentAmount(dto.getRentAmount());
-                entity.setDepositAmount(dto.getDepositAmount());
-                entity.setBhk(dto.getBhk());
-                entity.setPropertyType(dto.getPropertyType());
-                entity.setCarpetAreaSqft(dto.getCarpetAreaSqft());
-                entity.setFurnishing(dto.getFurnishing());
-                entity.setBathrooms(dto.getBathrooms());
-                entity.setPricePerSqft(dto.getPricePerSqft());
-                entity.setFairnessScore(dto.getFairnessScore());
-                entity.setFairnessCategory(dto.getFairnessCategory());
-                entity.setVariancePercentage(dto.getVariancePercentage());
-                entity.setConfidenceScore(dto.getConfidenceScore());
-                entity.setComparableCount(dto.getComparableCount());
-                entity.setFairnessExplanation(dto.getFairnessExplanation());
-                entity.setIsStatisticalOutlier(dto.getIsStatisticalOutlier());
-                entity.setImageUrl(dto.getImageUrl());
-                entity.setRetrievalTimestamp(dto.getRetrievalTimestamp());
-                entity.setExtractionStatus(dto.getExtractionStatus());
-                entity.setPriceExplicitlyExtracted(dto.getPriceExplicitlyExtracted());
-                entity.setAreaExplicitlyExtracted(dto.getAreaExplicitlyExtracted());
-                entity.setFairnessAnalysisPerformed(dto.getFairnessAnalysisPerformed());
-                rentalListingRepository.save(entity);
-            }
-        } catch (Exception e) {
-            log.warn("Database record saving failed (non-fatal): {}", e.getMessage());
-        }
+        // 4. Record search query and idempotently upsert listings in database
+        SearchQueryEntity queryLog = new SearchQueryEntity(
+                searchQuery,
+                request.getLocation(),
+                request.getBhk(),
+                request.getPropertyType(),
+                request.getMinRent(),
+                request.getMaxRent(),
+                request.getMinArea(),
+                request.getMaxArea(),
+                request.getFurnishing(),
+                filtered.size()
+        );
+        searchQueryRepository.save(queryLog);
+        listingPersistenceService.upsertListings(filtered);
 
         return filtered;
     }
