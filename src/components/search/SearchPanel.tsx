@@ -222,30 +222,36 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
         {/* Secondary Row: Max Rent, Property Type, Furnishing */}
         <div className="mt-5 pt-5 border-t border-rf-border grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
           {/* Max Rent Range Slider */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="max-rent-slider" className="text-xs font-medium text-slate-300 flex items-center gap-1">
-                <IndianRupee className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                <span>Max Monthly Rent</span>
-              </label>
-              <span className="font-sans text-xs font-semibold text-teal-300 tabular-nums">
-                ₹{maxRent.toLocaleString('en-IN')}/mo
-              </span>
-            </div>
-            <input
-              id="max-rent-slider"
-              type="range"
-              min="10000"
-              max="150000"
-              step="2500"
-              value={maxRent}
-              onChange={(e) => setMaxRent(Number(e.target.value))}
-              className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-teal-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
-              aria-valuemin={10000}
-              aria-valuemax={150000}
-              aria-valuenow={maxRent}
-            />
-          </div>
+          {(() => {
+            const sliderMinRent = Math.min(10000, maxRent);
+            const sliderMaxRent = Math.max(150000, maxRent);
+            return (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="max-rent-slider" className="text-xs font-medium text-slate-300 flex items-center gap-1">
+                    <IndianRupee className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                    <span>Max Monthly Rent</span>
+                  </label>
+                  <span className="font-sans text-xs font-semibold text-teal-300 tabular-nums">
+                    ₹{maxRent.toLocaleString('en-IN')}/mo
+                  </span>
+                </div>
+                <input
+                  id="max-rent-slider"
+                  type="range"
+                  min={sliderMinRent}
+                  max={sliderMaxRent}
+                  step="2500"
+                  value={maxRent}
+                  onChange={(e) => setMaxRent(Number(e.target.value))}
+                  className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-teal-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+                  aria-valuemin={sliderMinRent}
+                  aria-valuemax={sliderMaxRent}
+                  aria-valuenow={maxRent}
+                />
+              </div>
+            );
+          })()}
 
           {/* Property Type Dropdown */}
           <div>

@@ -11,7 +11,6 @@ import { MarketComparePage } from './pages/MarketComparePage';
 import { SavedPage } from './pages/SavedPage';
 import { InsightsPage } from './pages/InsightsPage';
 import { AboutPage } from './pages/AboutPage';
-import { ErrorState } from './components/common/ErrorState';
 import { rentalService } from './services/rentalService';
 import { RentalListing, MarketBaseline, SearchFilterParams } from './types/rental';
 import { MOCK_RENTAL_LISTINGS, MOCK_WHITEFIELD_BASELINE } from './data/mockRentalData';
@@ -19,6 +18,7 @@ import { loadSavedListingsFromStorage, SAVED_LISTINGS_STORAGE_KEY } from './util
 import { sortRentalListings } from './utils/listingSort';
 import { buildTabPath, resolveTabFromLocation } from './utils/routing';
 import { isAbortError } from './utils/requestLifecycle';
+import { resolveBudgetToSearchPlan } from './utils/budgetNavigation';
 import { Check, X, AlertTriangle, Info, Sparkles } from 'lucide-react';
 
 const createEmptyBaseline = (location: string = '', bhk?: string | number | null): MarketBaseline => {
@@ -231,11 +231,11 @@ export const App: React.FC = () => {
   }, [savedListings]);
 
   // Load search data with race condition protection
-  const loadData = async (params: Partial<SearchFilterParams> = {}) => {
+  const loadData = async (params: Partial<SearchFilterParams> = {}): Promise<boolean> => {
     const targetLocation = (params.location !== undefined ? params.location : searchParams.location).trim();
     if (!targetLocation) {
       showToast('Please enter a locality to analyze', 'info');
-      return;
+      return false;
     }
 
     // 1. Abort previous in-flight search
@@ -267,7 +267,7 @@ export const App: React.FC = () => {
       });
 
       // Discard if aborted or a newer search was initiated
-      if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return;
+      if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return false;
 
       // Fetch freshly computed baseline for the same locality & BHK
       const fetchedBaseline = await rentalService.getMarketBaseline(
@@ -277,18 +277,20 @@ export const App: React.FC = () => {
       );
 
       // Discard if aborted or a newer search was initiated
-      if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return;
+      if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return false;
 
       // Atomically commit matching listings and baseline
       setListings(fetchedListings);
       setBaseline(fetchedBaseline);
       setIsDemoMode(false);
+      return true;
     } catch (err: any) {
       if (isAbortError(err) || currentSeq !== searchSeqRef.current) {
         // Ignored: aborted cleanly by a newer query or unmount
-        return;
+        return false;
       }
       setError(err?.message || 'Failed to communicate with rental baseline engine');
+      return false;
     } finally {
       if (currentSeq === searchSeqRef.current) {
         setIsLoading(false);
@@ -301,8 +303,46 @@ export const App: React.FC = () => {
   // Handlers
   const handleSearch = (newParams: SearchFilterParams) => {
     setIsDemoMode(false);
+    setError(null);
     setSearchParams(newParams);
-    loadData(newParams);
+    void loadData(newParams);
+  };
+
+  const handleDismissSearchError = () => {
+    setError(null);
+    if (listings.length === 0 && !baseline.generatedAt && baseline.medianRent === null) {
+      setBaseline(createEmptyBaseline('', null));
+    }
+  };
+
+  const handleApplyBudgetToSearch = async (maxRent: number) => {
+    const plan = resolveBudgetToSearchPlan({
+      maxRent,
+      isDemoMode,
+      searchParams,
+      demoListings: MOCK_RENTAL_LISTINGS,
+    });
+
+    setSearchParams(plan.updatedParams);
+
+    if (plan.mode === 'demo') {
+      setListings(plan.filteredListings);
+      setBaseline(MOCK_WHITEFIELD_BASELINE);
+      setError(null);
+      showToast(plan.toast.message, plan.toast.type);
+      return;
+    }
+
+    if (plan.mode === 'empty-location') {
+      setError(null);
+      showToast(plan.toast.message, plan.toast.type);
+      return;
+    }
+
+    const succeeded = await loadData(plan.updatedParams);
+    if (succeeded) {
+      showToast(plan.successMessage, 'success');
+    }
   };
 
   const handleUseDemoData = () => {
@@ -461,47 +501,37 @@ export const App: React.FC = () => {
       {/* Main Content Area */}
       <main className="flex-1 animate-in fade-in duration-150">
         {currentTab === 'overview' && (
-          error && !isDemoMode ? (
-            <div className="max-w-4xl mx-auto px-4 py-16">
-              <ErrorState
-                message={error}
-                onRetry={() => loadData(searchParams)}
-                onUseDemoData={handleUseDemoData}
-              />
-            </div>
-          ) : (
-            <OverviewPage
-              listings={listings}
-              baseline={baseline}
-              onSearch={handleSearch}
-              isSearching={isLoading}
-              onInspect={(listing) => setSelectedListing(listing)}
-              selectedListing={selectedListing}
-              onCloseInspect={() => setSelectedListing(null)}
-              onToggleCompare={handleToggleCompare}
-              compareListings={compareListings}
-              onToggleSave={handleToggleSave}
-              savedIds={savedIds}
-              onNavigateTab={handleSelectTab}
-              onTestAffordability={handleTestAffordability}
-              onOpenAdvisor={handleOpenAdvisor}
-              onUseDemoData={handleUseDemoData}
-              isDemoMode={isDemoMode}
-              favoriteLocalities={favoriteLocalities}
-              onToggleFavoriteLocality={handleToggleFavoriteLocality}
-              onRemoveFavoriteLocality={handleRemoveFavoriteLocality}
-            />
-          )
+          <OverviewPage
+            listings={listings}
+            baseline={baseline}
+            onSearch={handleSearch}
+            isSearching={isLoading}
+            searchError={error}
+            onRetrySearch={() => loadData(searchParams)}
+            onDismissError={handleDismissSearchError}
+            currentParams={searchParams}
+            onInspect={(listing) => setSelectedListing(listing)}
+            selectedListing={selectedListing}
+            onCloseInspect={() => setSelectedListing(null)}
+            onToggleCompare={handleToggleCompare}
+            compareListings={compareListings}
+            onToggleSave={handleToggleSave}
+            savedIds={savedIds}
+            onNavigateTab={handleSelectTab}
+            onTestAffordability={handleTestAffordability}
+            onOpenAdvisor={handleOpenAdvisor}
+            onUseDemoData={handleUseDemoData}
+            isDemoMode={isDemoMode}
+            favoriteLocalities={favoriteLocalities}
+            onToggleFavoriteLocality={handleToggleFavoriteLocality}
+            onRemoveFavoriteLocality={handleRemoveFavoriteLocality}
+          />
         )}
 
         {currentTab === 'budget' && (
           <HousingBudgetPage
             onNavigateTab={handleSelectTab}
-            onApplyBudgetToSearch={(maxRent) => {
-              setSearchParams((prev) => ({ ...prev, maxRent }));
-              loadData({ ...searchParams, maxRent });
-              showToast(`Rental search filtered to maximum budget of ₹${maxRent.toLocaleString('en-IN')}/mo`, 'success');
-            }}
+            onApplyBudgetToSearch={handleApplyBudgetToSearch}
           />
         )}
 
@@ -522,40 +552,33 @@ export const App: React.FC = () => {
         )}
 
         {currentTab === 'explore' && (
-          error && !isDemoMode ? (
-            <div className="max-w-4xl mx-auto px-4 py-16">
-              <ErrorState
-                message={error}
-                onRetry={() => loadData(searchParams)}
-                onUseDemoData={handleUseDemoData}
-              />
-            </div>
-          ) : (
-            <ExploreRentalsPage
-              listings={listings}
-              baseline={baseline}
-              onSearch={handleSearch}
-              isSearching={isLoading}
-              onInspect={(listing) => setSelectedListing(listing)}
-              selectedListing={selectedListing}
-              onCloseInspect={() => setSelectedListing(null)}
-              onToggleCompare={handleToggleCompare}
-              compareListings={compareListings}
-              onToggleSave={handleToggleSave}
-              savedIds={savedIds}
-              onNavigateTab={handleSelectTab}
-              currentParams={searchParams}
-              onTestAffordability={handleTestAffordability}
-              onOpenAdvisor={handleOpenAdvisor}
-              onUseDemoData={handleUseDemoData}
-              onSwitchToLive={handleSwitchToLive}
-              onDemoSort={handleDemoSort}
-              isDemoMode={isDemoMode}
-              favoriteLocalities={favoriteLocalities}
-              onToggleFavoriteLocality={handleToggleFavoriteLocality}
-              onRemoveFavoriteLocality={handleRemoveFavoriteLocality}
-            />
-          )
+          <ExploreRentalsPage
+            listings={listings}
+            baseline={baseline}
+            onSearch={handleSearch}
+            isSearching={isLoading}
+            searchError={error}
+            onRetrySearch={() => loadData(searchParams)}
+            onDismissError={handleDismissSearchError}
+            onInspect={(listing) => setSelectedListing(listing)}
+            selectedListing={selectedListing}
+            onCloseInspect={() => setSelectedListing(null)}
+            onToggleCompare={handleToggleCompare}
+            compareListings={compareListings}
+            onToggleSave={handleToggleSave}
+            savedIds={savedIds}
+            onNavigateTab={handleSelectTab}
+            currentParams={searchParams}
+            onTestAffordability={handleTestAffordability}
+            onOpenAdvisor={handleOpenAdvisor}
+            onUseDemoData={handleUseDemoData}
+            onSwitchToLive={handleSwitchToLive}
+            onDemoSort={handleDemoSort}
+            isDemoMode={isDemoMode}
+            favoriteLocalities={favoriteLocalities}
+            onToggleFavoriteLocality={handleToggleFavoriteLocality}
+            onRemoveFavoriteLocality={handleRemoveFavoriteLocality}
+          />
         )}
 
         {currentTab === 'compare' && (

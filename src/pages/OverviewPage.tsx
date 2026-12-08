@@ -8,6 +8,7 @@ import { RentalCard } from '../components/listings/RentalCard';
 import { ListingModal } from '../components/listings/ListingModal';
 import { LoadingPipeline } from '../components/common/LoadingPipeline';
 import { EmptyState } from '../components/common/EmptyState';
+import { ErrorState } from '../components/common/ErrorState';
 import { RentalListing, MarketBaseline, SearchFilterParams } from '../types/rental';
 import { formatCurrency, formatPricePerSqft, isValidRent } from '../utils/formatters';
 import {
@@ -29,6 +30,10 @@ interface OverviewPageProps {
   baseline: MarketBaseline;
   onSearch: (params: SearchFilterParams) => void;
   isSearching: boolean;
+  searchError?: string | null;
+  onRetrySearch?: () => void;
+  onDismissError?: () => void;
+  currentParams?: SearchFilterParams;
   onInspect: (listing: RentalListing) => void;
   selectedListing: RentalListing | null;
   onCloseInspect: () => void;
@@ -59,6 +64,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   baseline,
   onSearch,
   isSearching,
+  searchError = null,
+  onRetrySearch,
+  onDismissError,
+  currentParams,
   onInspect,
   selectedListing,
   onCloseInspect,
@@ -128,10 +137,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           favoriteLocalities={favoriteLocalities}
           onToggleFavoriteLocality={onToggleFavoriteLocality}
           onRemoveFavoriteLocality={onRemoveFavoriteLocality}
-          initialParams={{
-            location: baseline.locality ? formatLocationDisplay(baseline.locality, baseline.city) : '',
-            bhk: baseline.bhk ? String(baseline.bhk) : 'all',
-          }}
+          initialParams={
+            currentParams || {
+              location: baseline.locality ? formatLocationDisplay(baseline.locality, baseline.city) : '',
+              bhk: baseline.bhk ? String(baseline.bhk) : 'all',
+            }
+          }
         />
       </div>
 
@@ -143,8 +154,17 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         />
       )}
 
-      {/* First-Time Welcome Discovery when no search has run and not in demo mode */}
-      {!isSearching && !isDemoMode && listings.length === 0 && !baseline.locality ? (
+      {/* Recoverable Search Error Panel keeping Hero & SearchPanel editable */}
+      {!isSearching && searchError && !isDemoMode ? (
+        <section className="mb-14" aria-label="Search error recovery">
+          <ErrorState
+            message={searchError}
+            onRetry={onRetrySearch}
+            onDismiss={onDismissError}
+            onUseDemoData={onUseDemoData}
+          />
+        </section>
+      ) : !isSearching && !isDemoMode && listings.length === 0 && !baseline.locality ? (
         <section className="mb-14" aria-labelledby="welcome-discovery-heading">
           <div className="p-8 sm:p-10 rounded-2xl bg-rf-surface border border-rf-border shadow-panel text-center max-w-3xl mx-auto">
             <div className="w-12 h-12 rounded-2xl bg-teal-950/80 border border-teal-800/80 flex items-center justify-center mx-auto mb-4 text-teal-400">

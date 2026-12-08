@@ -6,6 +6,7 @@ import { ListingModal } from '../components/listings/ListingModal';
 import { SearchPanel } from '../components/search/SearchPanel';
 import { PipelineBanner } from '../components/common/PipelineBanner';
 import { EmptyState } from '../components/common/EmptyState';
+import { ErrorState } from '../components/common/ErrorState';
 import { NavTab } from '../components/layout/Navbar';
 import {
   Compass,
@@ -26,6 +27,9 @@ interface ExploreRentalsPageProps {
   baseline: MarketBaseline;
   onSearch: (params: SearchFilterParams) => void;
   isSearching?: boolean;
+  searchError?: string | null;
+  onRetrySearch?: () => void;
+  onDismissError?: () => void;
   onInspect: (listing: RentalListing) => void;
   selectedListing: RentalListing | null;
   onCloseInspect: () => void;
@@ -51,6 +55,9 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
   baseline,
   onSearch,
   isSearching = false,
+  searchError = null,
+  onRetrySearch,
+  onDismissError,
   onInspect,
   selectedListing,
   onCloseInspect,
@@ -177,7 +184,17 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
         />
       </div>
 
-      {/* 2-Column Analytical Split Layout */}
+      {/* Search Error Recovery or 2-Column Analytical Split Layout */}
+      {!isSearching && searchError && !isDemoMode ? (
+        <div className="mb-8">
+          <ErrorState
+            message={searchError}
+            onRetry={onRetrySearch}
+            onDismiss={onDismissError}
+            onUseDemoData={onUseDemoData}
+          />
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column (8 cols on lg): Filter Controls + Rental Listing Cards */}
         <div className="lg:col-span-8 flex flex-col gap-6">
@@ -458,6 +475,7 @@ export const ExploreRentalsPage: React.FC<ExploreRentalsPageProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Modal Inspector */}
       <ListingModal

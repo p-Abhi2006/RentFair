@@ -6,6 +6,8 @@ interface ErrorStateProps {
   message: string;
   onRetry?: () => void;
   retryLabel?: string;
+  onDismiss?: () => void;
+  dismissLabel?: string;
   onUseDemoData?: () => void;
   demoDataLabel?: string;
 }
@@ -15,6 +17,8 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
   message,
   onRetry,
   retryLabel = 'Retry Request',
+  onDismiss,
+  dismissLabel = 'Back to Search',
   onUseDemoData,
   demoDataLabel = 'Explore Verified Demo Dataset',
 }) => {
@@ -85,6 +89,16 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{retryLabel}</span>
+          </button>
+        )}
+
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-slate-100 border border-slate-700 text-xs font-bold transition-all shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+          >
+            <span>{dismissLabel}</span>
           </button>
         )}
 
