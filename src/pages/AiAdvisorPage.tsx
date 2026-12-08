@@ -13,6 +13,7 @@ import { AiFinancialAdvisorPanel } from '../components/finance/AiFinancialAdviso
 import { HousingStressTestDashboard } from '../components/finance/HousingStressTestDashboard';
 import { AiAdvisorQna } from '../components/finance/AiAdvisorQna';
 import { formatInr } from '../utils/formatters';
+import { createRequestGuard, isAbortError } from '../utils/requestLifecycle';
 import { NavTab } from '../components/layout/Navbar';
 import { RentalListing } from '../types/rental';
 import {
@@ -120,10 +121,12 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
   // Active Async Request and Abort Tracking
   const activeRequestIdRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const customStressGuardRef = useRef(createRequestGuard());
 
   const invalidateAnalysis = () => {
     abortControllerRef.current?.abort();
     activeRequestIdRef.current += 1;
+    customStressGuardRef.current.cancel();
     setDiagnosis(null);
     setStressTest(null);
     setDiagnosisError(null);
@@ -134,7 +137,9 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
 
   useEffect(() => {
     return () => {
+      activeRequestIdRef.current += 1;
       abortControllerRef.current?.abort();
+      customStressGuardRef.current.cancel();
     };
   }, []);
 
@@ -164,6 +169,7 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
     }
 
     abortControllerRef.current?.abort();
+    customStressGuardRef.current.cancel();
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const currentRequestId = ++activeRequestIdRef.current;
@@ -237,21 +243,33 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
     expenseInflation: number;
   }) => {
     if (!property) return;
+    const { seq, signal } = customStressGuardRef.current.begin();
     setIsLoadingStress(true);
     setStressError(null);
     try {
-      const res = await financeService.executeStressTest({
-        property,
-        userProfile,
-        customIncomeReductionPercentage: customParams.incomeReduction,
-        customRentEscalationPercentage: customParams.rentEscalation,
-        customUtilityCommuteInflationPercentage: customParams.expenseInflation,
-      });
+      const res = await financeService.executeStressTest(
+        {
+          property,
+          userProfile,
+          customIncomeReductionPercentage: customParams.incomeReduction,
+          customRentEscalationPercentage: customParams.rentEscalation,
+          customUtilityCommuteInflationPercentage: customParams.expenseInflation,
+        },
+        { signal }
+      );
+      if (signal.aborted || !customStressGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setStressTest(res);
     } catch (err: any) {
+      if (isAbortError(err) || !customStressGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setStressError(err?.message || 'Stress test simulation failed.');
     } finally {
-      setIsLoadingStress(false);
+      if (customStressGuardRef.current.isCurrent(seq)) {
+        setIsLoadingStress(false);
+      }
     }
   };
 

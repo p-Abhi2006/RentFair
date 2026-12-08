@@ -17,6 +17,8 @@ import { RentalListing, MarketBaseline, SearchFilterParams } from './types/renta
 import { MOCK_RENTAL_LISTINGS, MOCK_WHITEFIELD_BASELINE } from './data/mockRentalData';
 import { loadSavedListingsFromStorage, SAVED_LISTINGS_STORAGE_KEY } from './utils/savedListings';
 import { sortRentalListings } from './utils/listingSort';
+import { buildTabPath, resolveTabFromLocation } from './utils/routing';
+import { isAbortError } from './utils/requestLifecycle';
 import { Check, X, AlertTriangle, Info, Sparkles } from 'lucide-react';
 
 const createEmptyBaseline = (location: string = '', bhk?: string | number | null): MarketBaseline => {
@@ -43,27 +45,35 @@ const createEmptyBaseline = (location: string = '', bhk?: string | number | null
 };
 
 export const App: React.FC = () => {
-  const getTabFromHash = (): NavTab => {
+  const getTabFromBrowserLocation = (): NavTab => {
     if (typeof window === 'undefined') return 'overview';
-    const clean = window.location.hash.replace(/^#\/?/, '') as NavTab;
-    const validTabs: NavTab[] = ['overview', 'budget', 'affordability', 'advisor', 'explore', 'compare', 'market-compare', 'saved', 'insights', 'about'];
-    return validTabs.includes(clean) ? clean : 'overview';
+    return resolveTabFromLocation(window.location.pathname, window.location.hash);
   };
 
-  const [currentTab, setCurrentTab] = useState<NavTab>(getTabFromHash);
+  const [currentTab, setCurrentTab] = useState<NavTab>(getTabFromBrowserLocation);
 
   useEffect(() => {
-    const handleHashChange = () => {
-      setCurrentTab(getTabFromHash());
+    const syncTabFromLocation = () => {
+      setCurrentTab(getTabFromBrowserLocation());
     };
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    window.addEventListener('hashchange', syncTabFromLocation);
+    window.addEventListener('popstate', syncTabFromLocation);
+    return () => {
+      window.removeEventListener('hashchange', syncTabFromLocation);
+      window.removeEventListener('popstate', syncTabFromLocation);
+    };
   }, []);
 
   const handleSelectTab = (tab: NavTab) => {
     setCurrentTab(tab);
     if (typeof window !== 'undefined') {
-      window.location.hash = tab;
+      const nextPath = buildTabPath(tab);
+      const resolvedCurrent = resolveTabFromLocation(window.location.pathname, window.location.hash);
+      if (resolvedCurrent !== tab) {
+        window.history.pushState({ tab }, '', nextPath);
+      } else if (window.location.pathname !== nextPath || window.location.hash !== '') {
+        window.history.replaceState({ tab }, '', nextPath);
+      }
     }
   };
 
@@ -181,13 +191,31 @@ export const App: React.FC = () => {
 
   // Toast feedback state
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'warning' | 'info'; message: string } | null>(null);
+  const toastTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = (message: string, type: 'success' | 'error' | 'warning' | 'info' = 'success') => {
+    if (toastTimeoutRef.current !== null) {
+      clearTimeout(toastTimeoutRef.current);
+      toastTimeoutRef.current = null;
+    }
     setToast({ type, message });
-    setTimeout(() => {
+    toastTimeoutRef.current = setTimeout(() => {
+      toastTimeoutRef.current = null;
       setToast((prev) => (prev?.message === message ? null : prev));
     }, 2800);
   };
+
+  useEffect(() => {
+    return () => {
+      searchSeqRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      if (toastTimeoutRef.current !== null) {
+        clearTimeout(toastTimeoutRef.current);
+        toastTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   // Sync savedListings to localStorage only after user-triggered changes
   useEffect(() => {
@@ -238,8 +266,8 @@ export const App: React.FC = () => {
         signal: abortController.signal,
       });
 
-      // Discard if a newer search was initiated
-      if (currentSeq !== searchSeqRef.current) return;
+      // Discard if aborted or a newer search was initiated
+      if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return;
 
       // Fetch freshly computed baseline for the same locality & BHK
       const fetchedBaseline = await rentalService.getMarketBaseline(
@@ -248,21 +276,19 @@ export const App: React.FC = () => {
         { signal: abortController.signal }
       );
 
-      // Discard if a newer search was initiated
-      if (currentSeq !== searchSeqRef.current) return;
+      // Discard if aborted or a newer search was initiated
+      if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return;
 
       // Atomically commit matching listings and baseline
       setListings(fetchedListings);
       setBaseline(fetchedBaseline);
       setIsDemoMode(false);
     } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        // Ignored: aborted cleanly by a newer query
+      if (isAbortError(err) || currentSeq !== searchSeqRef.current) {
+        // Ignored: aborted cleanly by a newer query or unmount
         return;
       }
-      if (currentSeq === searchSeqRef.current) {
-        setError(err.message || 'Failed to communicate with rental baseline engine');
-      }
+      setError(err?.message || 'Failed to communicate with rental baseline engine');
     } finally {
       if (currentSeq === searchSeqRef.current) {
         setIsLoading(false);
@@ -280,6 +306,9 @@ export const App: React.FC = () => {
   };
 
   const handleUseDemoData = () => {
+    searchSeqRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     setIsDemoMode(true);
     setListings(sortRentalListings(MOCK_RENTAL_LISTINGS, 'fairness'));
     setBaseline(MOCK_WHITEFIELD_BASELINE);
@@ -302,11 +331,15 @@ export const App: React.FC = () => {
   };
 
   const handleSwitchToLive = () => {
+    searchSeqRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     setIsDemoMode(false);
     setListings([]);
     setBaseline(createEmptyBaseline('', null));
     setSearchParams((prev) => ({ ...prev, location: '' }));
     setError(null);
+    setIsLoading(false);
     showToast('Switched to Live Search. Enter your locality above.', 'info');
   };
 

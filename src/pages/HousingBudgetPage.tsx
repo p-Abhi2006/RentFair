@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { HousingBudgetRequest, HousingBudgetResponse } from '../types/finance';
 import { financeService, EMPTY_BUDGET_REQUEST } from '../services/financeService';
 import { formatInr } from '../utils/formatters';
+import { createRequestGuard, isAbortError } from '../utils/requestLifecycle';
+import { useUnmountCleanup } from '../hooks/useUnmountCleanup';
 import { NavTab } from '../components/layout/Navbar';
 import {
   Wallet,
@@ -32,6 +34,11 @@ export const HousingBudgetPage: React.FC<HousingBudgetPageProps> = ({
   const [result, setResult] = useState<HousingBudgetResponse | null>(null);
   const [isCalculating, setIsCalculating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const requestGuardRef = useRef(createRequestGuard());
+
+  useUnmountCleanup(() => {
+    requestGuardRef.current.cancel();
+  });
 
   const handleInputChange = (field: keyof HousingBudgetRequest, rawValue: string) => {
     const parsed = rawValue === '' ? undefined : Number(rawValue);
@@ -47,6 +54,8 @@ export const HousingBudgetPage: React.FC<HousingBudgetPageProps> = ({
   };
 
   const handleClearForm = () => {
+    requestGuardRef.current.cancel();
+    setIsCalculating(false);
     setForm(EMPTY_BUDGET_REQUEST);
     setResult(null);
     setError(null);
@@ -55,20 +64,31 @@ export const HousingBudgetPage: React.FC<HousingBudgetPageProps> = ({
   const handleCalculate = async (payloadToUse?: HousingBudgetRequest) => {
     const payload = payloadToUse || form;
     if (!payload.monthlyIncome || payload.monthlyIncome <= 0) {
+      requestGuardRef.current.cancel();
+      setIsCalculating(false);
       setError('Please provide a valid monthly income greater than zero.');
       return;
     }
 
+    const { seq, signal } = requestGuardRef.current.begin();
     setIsCalculating(true);
     setError(null);
 
     try {
-      const data = await financeService.calculateBudget(payload);
+      const data = await financeService.calculateBudget(payload, { signal });
+      if (signal.aborted || !requestGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setResult(data);
     } catch (err: any) {
+      if (isAbortError(err) || !requestGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setError(err?.message || 'Failed to calculate housing budget. Please check your connection.');
     } finally {
-      setIsCalculating(false);
+      if (requestGuardRef.current.isCurrent(seq)) {
+        setIsCalculating(false);
+      }
     }
   };
 

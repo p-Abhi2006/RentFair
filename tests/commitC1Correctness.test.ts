@@ -351,7 +351,7 @@ describe('Phase 2B Commit C1 — Frontend Correctness & Core UX Fixes', () => {
       assert.ok(runStart >= 0 && demoStart > runStart, 'Expected runComparison before handleLoadDemoComparison');
       const runBody = marketSource.slice(runStart, demoStart);
 
-      const awaitCallIdx = runBody.indexOf('await rentalService.compareMarkets(request)');
+      const awaitCallIdx = runBody.indexOf('await rentalService.compareMarkets(request');
       const clearSampleIdx = runBody.indexOf('setIsSampleComparison(false)');
       const setDataIdx = runBody.indexOf('setComparisonData(response)');
       assert.ok(awaitCallIdx >= 0, 'Expected live API call inside runComparison');

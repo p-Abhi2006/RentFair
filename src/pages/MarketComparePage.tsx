@@ -23,6 +23,7 @@ import {
 import { rentalService } from '../services/rentalService';
 import { FeedbackWidget } from '../components/common/FeedbackWidget';
 import { MOCK_MARKET_COMPARISON } from '../data/mockRentalData';
+import { createRequestGuard, isAbortError } from '../utils/requestLifecycle';
 import { isValidRent } from '../utils/formatters';
 
 const POPULAR_LOCALITIES = [
@@ -62,11 +63,28 @@ export const MarketComparePage: React.FC = () => {
   const [comparisonData, setComparisonData] = useState<LocationComparisonResponse | null>(null);
   const [isSampleComparison, setIsSampleComparison] = useState<boolean>(false);
   const isRequestInFlightRef = useRef<boolean>(false);
+  const comparisonGuardRef = useRef(createRequestGuard());
 
   // Search input dropdown suggestions & duplicate warning
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
   const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
+  const duplicateNoticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suggestionContainerRef = useRef<HTMLDivElement>(null);
+
+  const clearDuplicateNoticeTimeout = () => {
+    if (duplicateNoticeTimeoutRef.current !== null) {
+      clearTimeout(duplicateNoticeTimeoutRef.current);
+      duplicateNoticeTimeoutRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      comparisonGuardRef.current.cancel();
+      isRequestInFlightRef.current = false;
+      clearDuplicateNoticeTimeout();
+    };
+  }, []);
 
   // Close suggestions on outside click
   useEffect(() => {
@@ -97,8 +115,12 @@ export const MarketComparePage: React.FC = () => {
       (existing) => existing.toLowerCase() === trimmed.toLowerCase()
     );
     if (duplicate) {
+      clearDuplicateNoticeTimeout();
       setDuplicateNotice(`"${duplicate}" is already selected for comparison.`);
-      setTimeout(() => setDuplicateNotice(null), 3500);
+      duplicateNoticeTimeoutRef.current = setTimeout(() => {
+        duplicateNoticeTimeoutRef.current = null;
+        setDuplicateNotice(null);
+      }, 3500);
       return;
     }
 
@@ -106,6 +128,7 @@ export const MarketComparePage: React.FC = () => {
       return;
     }
 
+    clearDuplicateNoticeTimeout();
     setDuplicateNotice(null);
     setSelectedLocations((prev) => [...prev, trimmed]);
     setLocationInput('');
@@ -114,6 +137,7 @@ export const MarketComparePage: React.FC = () => {
 
   const handleRemoveLocation = (loc: string) => {
     setSelectedLocations((prev) => prev.filter((item) => item.toLowerCase() !== loc.toLowerCase()));
+    clearDuplicateNoticeTimeout();
     setDuplicateNotice(null);
   };
 
@@ -130,6 +154,7 @@ export const MarketComparePage: React.FC = () => {
       return;
     }
 
+    const { seq, signal } = comparisonGuardRef.current.begin();
     isRequestInFlightRef.current = true;
     setIsLoading(true);
     setError(null);
@@ -144,18 +169,29 @@ export const MarketComparePage: React.FC = () => {
     };
 
     try {
-      const response = await rentalService.compareMarkets(request);
+      const response = await rentalService.compareMarkets(request, { signal });
+      if (signal.aborted || !comparisonGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setComparisonData(response);
       setIsSampleComparison(false);
     } catch (err: any) {
+      if (isAbortError(err) || !comparisonGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setError(err?.message || 'Failed to execute cross-locality market comparison.');
     } finally {
-      isRequestInFlightRef.current = false;
-      setIsLoading(false);
+      if (comparisonGuardRef.current.isCurrent(seq)) {
+        isRequestInFlightRef.current = false;
+        setIsLoading(false);
+      }
     }
   };
 
   const handleLoadDemoComparison = () => {
+    comparisonGuardRef.current.cancel();
+    isRequestInFlightRef.current = false;
+    setIsLoading(false);
     setError(null);
     setIsSampleComparison(true);
     setComparisonData(MOCK_MARKET_COMPARISON);

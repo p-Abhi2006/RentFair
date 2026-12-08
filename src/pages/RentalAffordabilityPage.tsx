@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   PropertyFinancialProfile,
   UserFinancialContext,
@@ -10,6 +10,8 @@ import {
   DEFAULT_DEMO_USER_CONTEXT,
 } from '../services/financeService';
 import { formatInr } from '../utils/formatters';
+import { createDebouncedTask, createRequestGuard, isAbortError } from '../utils/requestLifecycle';
+import { useUnmountCleanup } from '../hooks/useUnmountCleanup';
 import { NavTab } from '../components/layout/Navbar';
 import { RentalListing } from '../types/rental';
 import {
@@ -155,6 +157,54 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
   const [isEvaluatingComparison, setIsEvaluatingComparison] = useState<boolean>(false);
   const [comparisonError, setComparisonError] = useState<string | null>(null);
 
+  const singleGuardRef = useRef(createRequestGuard());
+  const comparisonGuardRef = useRef(createRequestGuard());
+  const singleEvaluateDebounceRef = useRef(
+    createDebouncedTask((prop: PropertyFinancialProfile, user: UserFinancialContext) => {
+      void handleEvaluateSingle(prop, user);
+    }, 300)
+  );
+
+  useUnmountCleanup(() => {
+    singleEvaluateDebounceRef.current.cancel();
+    singleGuardRef.current.cancel();
+    comparisonGuardRef.current.cancel();
+  });
+
+  const scheduleDebouncedSingleEvaluation = (
+    prop: PropertyFinancialProfile,
+    user: UserFinancialContext
+  ) => {
+    singleEvaluateDebounceRef.current.schedule(prop, user);
+  };
+
+  const handleProfileFieldChange = (updated: UserFinancialContext) => {
+    setUserProfile(updated);
+    if (!updated.monthlyIncome || updated.monthlyIncome <= 0) {
+      singleEvaluateDebounceRef.current.cancel();
+      singleGuardRef.current.cancel();
+      setIsEvaluatingSingle(false);
+      return;
+    }
+    if (activeMode === 'single' && singleResult && singleProperty.monthlyRent > 0) {
+      scheduleDebouncedSingleEvaluation(singleProperty, updated);
+    } else {
+      singleEvaluateDebounceRef.current.cancel();
+    }
+  };
+
+  const updateSinglePropertyField = <K extends keyof PropertyFinancialProfile>(
+    field: K,
+    value: PropertyFinancialProfile[K]
+  ) => {
+    singleEvaluateDebounceRef.current.cancel();
+    if (field === 'monthlyRent' && (!value || Number(value) <= 0)) {
+      singleGuardRef.current.cancel();
+      setIsEvaluatingSingle(false);
+    }
+    setSingleProperty((prev) => ({ ...prev, [field]: value }));
+  };
+
   // If a listing is piped in from rental search cards, populate single property
   useEffect(() => {
     if (pipedListing) {
@@ -177,6 +227,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
       setActiveMode('single');
       if (userProfile.monthlyIncome > 0 && rent > 0) {
         handleEvaluateSingle(newProp, userProfile);
+      } else {
+        singleEvaluateDebounceRef.current.cancel();
+        singleGuardRef.current.cancel();
+        setIsEvaluatingSingle(false);
       }
     }
   }, [pipedListing]);
@@ -186,6 +240,8 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     setUserProfile({ ...DEFAULT_DEMO_USER_CONTEXT });
     if (activeMode === 'single' && singleProperty.monthlyRent > 0) {
       handleEvaluateSingle(singleProperty, DEFAULT_DEMO_USER_CONTEXT);
+    } else {
+      singleEvaluateDebounceRef.current.cancel();
     }
   };
 
@@ -199,6 +255,9 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
   };
 
   const handleResetSingle = () => {
+    singleEvaluateDebounceRef.current.cancel();
+    singleGuardRef.current.cancel();
+    setIsEvaluatingSingle(false);
     setSingleProperty({ ...EMPTY_SINGLE_PROPERTY });
     setSingleResult(null);
     setSingleError(null);
@@ -211,18 +270,30 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     if (userProfile.monthlyIncome <= 0) {
       setUserProfile({ ...DEFAULT_DEMO_USER_CONTEXT });
     }
+    const { seq, signal } = comparisonGuardRef.current.begin();
     setIsEvaluatingComparison(true);
     setComparisonError(null);
     try {
-      const data = await financeService.comparePropertiesAffordability({
-        properties: DEMO_COMPARISON_PROPERTIES,
-        userProfile: userToUse,
-      });
+      const data = await financeService.comparePropertiesAffordability(
+        {
+          properties: DEMO_COMPARISON_PROPERTIES,
+          userProfile: userToUse,
+        },
+        { signal }
+      );
+      if (signal.aborted || !comparisonGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setComparisonResult(data);
     } catch (err: any) {
+      if (isAbortError(err) || !comparisonGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setComparisonError(err?.message || 'Failed to compare sample properties.');
     } finally {
-      setIsEvaluatingComparison(false);
+      if (comparisonGuardRef.current.isCurrent(seq)) {
+        setIsEvaluatingComparison(false);
+      }
     }
   };
 
@@ -230,67 +301,102 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     propToUse?: PropertyFinancialProfile,
     userToUse?: UserFinancialContext
   ) => {
+    singleEvaluateDebounceRef.current.cancel();
     const prop = propToUse || singleProperty;
     const user = userToUse || userProfile;
 
     if (!user.monthlyIncome || user.monthlyIncome <= 0) {
+      singleGuardRef.current.cancel();
+      setIsEvaluatingSingle(false);
       setSingleError('Please specify your net monthly take-home income in the financial profile to evaluate affordability.');
       setShowProfileDrawer(true);
       return;
     }
 
     if (!prop.monthlyRent || prop.monthlyRent <= 0) {
+      singleGuardRef.current.cancel();
+      setIsEvaluatingSingle(false);
       setSingleError('Please specify a monthly rent greater than zero.');
       return;
     }
 
+    const { seq, signal } = singleGuardRef.current.begin();
     setIsEvaluatingSingle(true);
     setSingleError(null);
 
     try {
-      const data = await financeService.evaluateAffordability({
-        property: prop,
-        userProfile: user,
-      });
+      const data = await financeService.evaluateAffordability(
+        {
+          property: prop,
+          userProfile: user,
+        },
+        { signal }
+      );
+      if (signal.aborted || !singleGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setSingleResult(data);
     } catch (err: any) {
+      if (isAbortError(err) || !singleGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setSingleError(err?.message || 'Failed to evaluate property affordability.');
     } finally {
-      setIsEvaluatingSingle(false);
+      if (singleGuardRef.current.isCurrent(seq)) {
+        setIsEvaluatingSingle(false);
+      }
     }
   };
 
   const handleRunComparison = async () => {
+    const failComparisonValidation = (message: string) => {
+      comparisonGuardRef.current.cancel();
+      setIsEvaluatingComparison(false);
+      setComparisonError(message);
+    };
+
     if (comparisonProperties.length === 0) {
-      setComparisonError('At least one property must be configured for comparison.');
+      failComparisonValidation('At least one property must be configured for comparison.');
       return;
     }
 
     if (!userProfile.monthlyIncome || userProfile.monthlyIncome <= 0) {
-      setComparisonError('Please specify your net monthly take-home income in the financial profile to run comparison.');
+      failComparisonValidation('Please specify your net monthly take-home income in the financial profile to run comparison.');
       setShowProfileDrawer(true);
       return;
     }
 
     const hasInvalidRent = comparisonProperties.some((p) => !p.monthlyRent || p.monthlyRent <= 0);
     if (hasInvalidRent) {
-      setComparisonError('All comparison properties must have a monthly rent greater than zero.');
+      failComparisonValidation('All comparison properties must have a monthly rent greater than zero.');
       return;
     }
 
+    const { seq, signal } = comparisonGuardRef.current.begin();
     setIsEvaluatingComparison(true);
     setComparisonError(null);
 
     try {
-      const data = await financeService.comparePropertiesAffordability({
-        properties: comparisonProperties,
-        userProfile,
-      });
+      const data = await financeService.comparePropertiesAffordability(
+        {
+          properties: comparisonProperties,
+          userProfile,
+        },
+        { signal }
+      );
+      if (signal.aborted || !comparisonGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setComparisonResult(data);
     } catch (err: any) {
+      if (isAbortError(err) || !comparisonGuardRef.current.isCurrent(seq)) {
+        return;
+      }
       setComparisonError(err?.message || 'Failed to compare properties.');
     } finally {
-      setIsEvaluatingComparison(false);
+      if (comparisonGuardRef.current.isCurrent(seq)) {
+        setIsEvaluatingComparison(false);
+      }
     }
   };
 
@@ -316,6 +422,8 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
   };
 
   const handleRemoveComparisonProperty = (index: number) => {
+    comparisonGuardRef.current.cancel();
+    setIsEvaluatingComparison(false);
     setComparisonProperties((prev) => prev.filter((_, i) => i !== index));
     setComparisonResult(null);
   };
@@ -458,11 +566,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                 placeholder="e.g. 95000"
                 onChange={(e) => {
                   const val = e.target.value === '' ? 0 : Number(e.target.value);
-                  const updated = { ...userProfile, monthlyIncome: val };
-                  setUserProfile(updated);
-                  if (activeMode === 'single' && singleResult && val > 0 && singleProperty.monthlyRent > 0) {
-                    handleEvaluateSingle(singleProperty, updated);
-                  }
+                  handleProfileFieldChange({ ...userProfile, monthlyIncome: val });
                 }}
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono"
               />
@@ -477,11 +581,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                 placeholder="e.g. 40000"
                 onChange={(e) => {
                   const val = e.target.value === '' ? undefined : Number(e.target.value);
-                  const updated = { ...userProfile, nonHousingLivingExpenses: val };
-                  setUserProfile(updated);
-                  if (activeMode === 'single' && singleResult && userProfile.monthlyIncome > 0 && singleProperty.monthlyRent > 0) {
-                    handleEvaluateSingle(singleProperty, updated);
-                  }
+                  handleProfileFieldChange({ ...userProfile, nonHousingLivingExpenses: val });
                 }}
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono"
               />
@@ -496,11 +596,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                 placeholder="e.g. 200000"
                 onChange={(e) => {
                   const val = e.target.value === '' ? undefined : Number(e.target.value);
-                  const updated = { ...userProfile, currentSavings: val };
-                  setUserProfile(updated);
-                  if (activeMode === 'single' && singleResult && userProfile.monthlyIncome > 0 && singleProperty.monthlyRent > 0) {
-                    handleEvaluateSingle(singleProperty, updated);
-                  }
+                  handleProfileFieldChange({ ...userProfile, currentSavings: val });
                 }}
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono"
               />
@@ -515,11 +611,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                 placeholder="e.g. 25000"
                 onChange={(e) => {
                   const val = e.target.value === '' ? undefined : Number(e.target.value);
-                  const updated = { ...userProfile, monthlySavingsTarget: val };
-                  setUserProfile(updated);
-                  if (activeMode === 'single' && singleResult && userProfile.monthlyIncome > 0 && singleProperty.monthlyRent > 0) {
-                    handleEvaluateSingle(singleProperty, updated);
-                  }
+                  handleProfileFieldChange({ ...userProfile, monthlySavingsTarget: val });
                 }}
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono"
               />
@@ -619,9 +711,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                 <input
                   type="text"
                   value={singleProperty.propertyTitle || ''}
-                  onChange={(e) =>
-                    setSingleProperty((prev) => ({ ...prev, propertyTitle: e.target.value }))
-                  }
+                  onChange={(e) => updateSinglePropertyField('propertyTitle', e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:border-teal-400 focus:outline-none"
                   placeholder="e.g. 2 BHK Brigade Meadows"
                 />
@@ -645,10 +735,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                       required
                       value={singleProperty.monthlyRent || ''}
                       onChange={(e) =>
-                        setSingleProperty((prev) => ({
-                          ...prev,
-                          monthlyRent: e.target.value === '' ? 0 : Number(e.target.value),
-                        }))
+                        updateSinglePropertyField(
+                          'monthlyRent',
+                          e.target.value === '' ? 0 : Number(e.target.value)
+                        )
                       }
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono font-bold focus:border-teal-400 focus:outline-none"
                       placeholder="e.g. 28000"
@@ -663,10 +753,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                       step="any"
                       value={singleProperty.maintenanceCharges ?? ''}
                       onChange={(e) =>
-                        setSingleProperty((prev) => ({
-                          ...prev,
-                          maintenanceCharges: e.target.value === '' ? undefined : Number(e.target.value),
-                        }))
+                        updateSinglePropertyField(
+                          'maintenanceCharges',
+                          e.target.value === '' ? undefined : Number(e.target.value)
+                        )
                       }
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono focus:border-teal-400 focus:outline-none"
                       placeholder="e.g. 3500"
@@ -681,10 +771,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                       step="any"
                       value={singleProperty.utilityExpenses ?? ''}
                       onChange={(e) =>
-                        setSingleProperty((prev) => ({
-                          ...prev,
-                          utilityExpenses: e.target.value === '' ? undefined : Number(e.target.value),
-                        }))
+                        updateSinglePropertyField(
+                          'utilityExpenses',
+                          e.target.value === '' ? undefined : Number(e.target.value)
+                        )
                       }
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono focus:border-teal-400 focus:outline-none"
                       placeholder="e.g. 2500"
@@ -699,10 +789,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                       step="any"
                       value={singleProperty.commuteExpenses ?? ''}
                       onChange={(e) =>
-                        setSingleProperty((prev) => ({
-                          ...prev,
-                          commuteExpenses: e.target.value === '' ? undefined : Number(e.target.value),
-                        }))
+                        updateSinglePropertyField(
+                          'commuteExpenses',
+                          e.target.value === '' ? undefined : Number(e.target.value)
+                        )
                       }
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono focus:border-teal-400 focus:outline-none"
                       placeholder="e.g. 1500"
@@ -729,10 +819,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                       step="any"
                       value={singleProperty.securityDeposit ?? ''}
                       onChange={(e) =>
-                        setSingleProperty((prev) => ({
-                          ...prev,
-                          securityDeposit: e.target.value === '' ? undefined : Number(e.target.value),
-                        }))
+                        updateSinglePropertyField(
+                          'securityDeposit',
+                          e.target.value === '' ? undefined : Number(e.target.value)
+                        )
                       }
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono focus:border-teal-400 focus:outline-none"
                       placeholder="e.g. 84000 (or leave blank for 3x estimate)"
@@ -747,10 +837,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                       step="any"
                       value={singleProperty.brokerageFee ?? ''}
                       onChange={(e) =>
-                        setSingleProperty((prev) => ({
-                          ...prev,
-                          brokerageFee: e.target.value === '' ? undefined : Number(e.target.value),
-                        }))
+                        updateSinglePropertyField(
+                          'brokerageFee',
+                          e.target.value === '' ? undefined : Number(e.target.value)
+                        )
                       }
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono focus:border-teal-400 focus:outline-none"
                       placeholder="e.g. 0"
@@ -766,10 +856,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                     step="any"
                     value={singleProperty.movingAndSetupCosts ?? ''}
                     onChange={(e) =>
-                      setSingleProperty((prev) => ({
-                        ...prev,
-                        movingAndSetupCosts: e.target.value === '' ? undefined : Number(e.target.value),
-                      }))
+                      updateSinglePropertyField(
+                        'movingAndSetupCosts',
+                        e.target.value === '' ? undefined : Number(e.target.value)
+                      )
                     }
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono focus:border-teal-400 focus:outline-none"
                     placeholder="e.g. 5000"
