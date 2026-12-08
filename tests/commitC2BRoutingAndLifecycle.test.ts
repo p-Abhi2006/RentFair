@@ -151,18 +151,15 @@ describe('Phase 2B Commit C2B — Routing & Request Lifecycle Reliability', () =
         source.indexOf('const handleRunComparison ='),
         source.indexOf('const handleAddComparisonProperty =')
       );
-      assert.match(runComparisonFn, /comparisonGuardRef\.current\.cancel\(\)/);
-      assert.match(runComparisonFn, /setIsEvaluatingComparison\(false\)/);
-      const failMatches = runComparisonFn.match(/failComparisonValidation\(/g);
-      assert.equal(failMatches?.length, 3, 'All three validation branches must call failComparisonValidation');
+      assert.match(runComparisonFn, /validateComparisonInputs\(/);
+      assert.match(runComparisonFn, /invalidateComparisonState\(false\)/);
+      assert.match(source, /const invalidateComparisonState =[\s\S]*?comparisonGuardRef\.current\.cancel\(\)[\s\S]*?setIsEvaluatingComparison\(false\)[\s\S]*?setComparisonResult\(null\)/);
 
       const removeComparisonFn = source.slice(
         source.indexOf('const handleRemoveComparisonProperty ='),
         source.indexOf('const handleComparisonPropertyChange =')
       );
-      assert.match(removeComparisonFn, /comparisonGuardRef\.current\.cancel\(\)/);
-      assert.match(removeComparisonFn, /setIsEvaluatingComparison\(false\)/);
-      assert.match(removeComparisonFn, /setComparisonResult\(null\)/);
+      assert.match(removeComparisonFn, /invalidateComparisonState\(\)/);
     });
 
     it('HousingBudgetPage adds AbortController, stale suppression, validation cancellation, clear-form cancellation, and unmount cleanup', () => {

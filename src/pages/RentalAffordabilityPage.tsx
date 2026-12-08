@@ -11,6 +11,13 @@ import {
 } from '../services/financeService';
 import { formatInr } from '../utils/formatters';
 import { createDebouncedTask, createRequestGuard, isAbortError } from '../utils/requestLifecycle';
+import {
+  findInvalidOptionalUserField,
+  isPositiveFinite,
+  shouldScheduleSingleDebounce,
+  validateComparisonInputs,
+  validateSingleAffordabilityInputs,
+} from '../utils/affordabilityState';
 import { useUnmountCleanup } from '../hooks/useUnmountCleanup';
 import { NavTab } from '../components/layout/Navbar';
 import { RentalListing } from '../types/rental';
@@ -159,6 +166,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
 
   const singleGuardRef = useRef(createRequestGuard());
   const comparisonGuardRef = useRef(createRequestGuard());
+  const autoRecalculateSingleRef = useRef<boolean>(false);
   const singleEvaluateDebounceRef = useRef(
     createDebouncedTask((prop: PropertyFinancialProfile, user: UserFinancialContext) => {
       void handleEvaluateSingle(prop, user);
@@ -169,6 +177,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     singleEvaluateDebounceRef.current.cancel();
     singleGuardRef.current.cancel();
     comparisonGuardRef.current.cancel();
+    autoRecalculateSingleRef.current = false;
   });
 
   const scheduleDebouncedSingleEvaluation = (
@@ -178,18 +187,72 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     singleEvaluateDebounceRef.current.schedule(prop, user);
   };
 
+  const invalidateComparisonState = (clearError: boolean = true) => {
+    comparisonGuardRef.current.cancel();
+    setIsEvaluatingComparison(false);
+    setComparisonResult(null);
+    if (clearError) {
+      setComparisonError(null);
+    }
+  };
+
+  const invalidateSingleState = (
+    clearError: boolean = true,
+    disableAutoRecalc: boolean = true
+  ) => {
+    singleEvaluateDebounceRef.current.cancel();
+    singleGuardRef.current.cancel();
+    setIsEvaluatingSingle(false);
+    setSingleResult(null);
+    if (clearError) {
+      setSingleError(null);
+    }
+    if (disableAutoRecalc) {
+      autoRecalculateSingleRef.current = false;
+    }
+  };
+
+  const handleSelectMode = (mode: 'single' | 'compare') => {
+    if (mode === 'compare' && singleEvaluateDebounceRef.current.isPending()) {
+      singleEvaluateDebounceRef.current.cancel();
+      autoRecalculateSingleRef.current = false;
+    }
+    setActiveMode(mode);
+  };
+
   const handleProfileFieldChange = (updated: UserFinancialContext) => {
     setUserProfile(updated);
-    if (!updated.monthlyIncome || updated.monthlyIncome <= 0) {
+    invalidateComparisonState();
+
+    if (!isPositiveFinite(updated.monthlyIncome)) {
+      invalidateSingleState();
+      return;
+    }
+
+    const invalidOptionalMsg = findInvalidOptionalUserField(updated);
+    if (invalidOptionalMsg) {
       singleEvaluateDebounceRef.current.cancel();
       singleGuardRef.current.cancel();
       setIsEvaluatingSingle(false);
+      setSingleResult(null);
+      setSingleError(invalidOptionalMsg);
       return;
     }
-    if (activeMode === 'single' && singleResult && singleProperty.monthlyRent > 0) {
+
+    if (
+      shouldScheduleSingleDebounce({
+        activeMode,
+        hasSingleEvaluation: singleResult !== null || autoRecalculateSingleRef.current,
+        propertyRent: singleProperty.monthlyRent,
+        userProfile: updated,
+      })
+    ) {
+      // Clear stale singleResult immediately while preserving autoRecalculateSingleRef for debounce
+      invalidateSingleState(true, false);
       scheduleDebouncedSingleEvaluation(singleProperty, updated);
     } else {
       singleEvaluateDebounceRef.current.cancel();
+      setSingleError(null);
     }
   };
 
@@ -197,11 +260,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     field: K,
     value: PropertyFinancialProfile[K]
   ) => {
-    singleEvaluateDebounceRef.current.cancel();
-    if (field === 'monthlyRent' && (!value || Number(value) <= 0)) {
-      singleGuardRef.current.cancel();
-      setIsEvaluatingSingle(false);
-    }
+    invalidateSingleState();
     setSingleProperty((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -225,12 +284,10 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
       };
       setSingleProperty(newProp);
       setActiveMode('single');
-      if (userProfile.monthlyIncome > 0 && rent > 0) {
+      if (isPositiveFinite(userProfile.monthlyIncome) && isPositiveFinite(rent)) {
         handleEvaluateSingle(newProp, userProfile);
       } else {
-        singleEvaluateDebounceRef.current.cancel();
-        singleGuardRef.current.cancel();
-        setIsEvaluatingSingle(false);
+        invalidateSingleState();
       }
     }
   }, [pipedListing]);
@@ -238,40 +295,44 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
   // Demo Profile & Property actions
   const handleLoadDemoProfile = () => {
     setUserProfile({ ...DEFAULT_DEMO_USER_CONTEXT });
-    if (activeMode === 'single' && singleProperty.monthlyRent > 0) {
+    invalidateComparisonState();
+    if (activeMode === 'single' && isPositiveFinite(singleProperty.monthlyRent)) {
       handleEvaluateSingle(singleProperty, DEFAULT_DEMO_USER_CONTEXT);
     } else {
-      singleEvaluateDebounceRef.current.cancel();
+      invalidateSingleState();
     }
   };
 
   const handleLoadDemoSingle = () => {
     setSingleProperty({ ...DEMO_SINGLE_PROPERTY });
-    const userToUse = userProfile.monthlyIncome > 0 ? userProfile : DEFAULT_DEMO_USER_CONTEXT;
-    if (userProfile.monthlyIncome <= 0) {
+    const userToUse = isPositiveFinite(userProfile.monthlyIncome)
+      ? userProfile
+      : DEFAULT_DEMO_USER_CONTEXT;
+    if (!isPositiveFinite(userProfile.monthlyIncome)) {
       setUserProfile({ ...DEFAULT_DEMO_USER_CONTEXT });
+      invalidateComparisonState();
     }
     handleEvaluateSingle(DEMO_SINGLE_PROPERTY, userToUse);
   };
 
   const handleResetSingle = () => {
-    singleEvaluateDebounceRef.current.cancel();
-    singleGuardRef.current.cancel();
-    setIsEvaluatingSingle(false);
+    invalidateSingleState();
     setSingleProperty({ ...EMPTY_SINGLE_PROPERTY });
-    setSingleResult(null);
-    setSingleError(null);
     if (onClearPipedListing) onClearPipedListing();
   };
 
   const handleLoadDemoComparison = async () => {
     setComparisonProperties([...DEMO_COMPARISON_PROPERTIES]);
-    const userToUse = userProfile.monthlyIncome > 0 ? userProfile : DEFAULT_DEMO_USER_CONTEXT;
-    if (userProfile.monthlyIncome <= 0) {
+    const userToUse = isPositiveFinite(userProfile.monthlyIncome)
+      ? userProfile
+      : DEFAULT_DEMO_USER_CONTEXT;
+    if (!isPositiveFinite(userProfile.monthlyIncome)) {
       setUserProfile({ ...DEFAULT_DEMO_USER_CONTEXT });
+      invalidateSingleState();
     }
     const { seq, signal } = comparisonGuardRef.current.begin();
     setIsEvaluatingComparison(true);
+    setComparisonResult(null);
     setComparisonError(null);
     try {
       const data = await financeService.comparePropertiesAffordability(
@@ -305,23 +366,19 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     const prop = propToUse || singleProperty;
     const user = userToUse || userProfile;
 
-    if (!user.monthlyIncome || user.monthlyIncome <= 0) {
-      singleGuardRef.current.cancel();
-      setIsEvaluatingSingle(false);
-      setSingleError('Please specify your net monthly take-home income in the financial profile to evaluate affordability.');
-      setShowProfileDrawer(true);
-      return;
-    }
-
-    if (!prop.monthlyRent || prop.monthlyRent <= 0) {
-      singleGuardRef.current.cancel();
-      setIsEvaluatingSingle(false);
-      setSingleError('Please specify a monthly rent greater than zero.');
+    const validation = validateSingleAffordabilityInputs(prop, user);
+    if (!validation.valid) {
+      invalidateSingleState(false);
+      setSingleError(validation.message);
+      if (validation.reason === 'missing-income') {
+        setShowProfileDrawer(true);
+      }
       return;
     }
 
     const { seq, signal } = singleGuardRef.current.begin();
     setIsEvaluatingSingle(true);
+    setSingleResult(null);
     setSingleError(null);
 
     try {
@@ -335,11 +392,14 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
       if (signal.aborted || !singleGuardRef.current.isCurrent(seq)) {
         return;
       }
+      autoRecalculateSingleRef.current = true;
       setSingleResult(data);
     } catch (err: any) {
       if (isAbortError(err) || !singleGuardRef.current.isCurrent(seq)) {
         return;
       }
+      autoRecalculateSingleRef.current = false;
+      setSingleResult(null);
       setSingleError(err?.message || 'Failed to evaluate property affordability.');
     } finally {
       if (singleGuardRef.current.isCurrent(seq)) {
@@ -349,31 +409,19 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
   };
 
   const handleRunComparison = async () => {
-    const failComparisonValidation = (message: string) => {
-      comparisonGuardRef.current.cancel();
-      setIsEvaluatingComparison(false);
-      setComparisonError(message);
-    };
-
-    if (comparisonProperties.length === 0) {
-      failComparisonValidation('At least one property must be configured for comparison.');
-      return;
-    }
-
-    if (!userProfile.monthlyIncome || userProfile.monthlyIncome <= 0) {
-      failComparisonValidation('Please specify your net monthly take-home income in the financial profile to run comparison.');
-      setShowProfileDrawer(true);
-      return;
-    }
-
-    const hasInvalidRent = comparisonProperties.some((p) => !p.monthlyRent || p.monthlyRent <= 0);
-    if (hasInvalidRent) {
-      failComparisonValidation('All comparison properties must have a monthly rent greater than zero.');
+    const validation = validateComparisonInputs(comparisonProperties, userProfile);
+    if (!validation.valid) {
+      invalidateComparisonState(false);
+      setComparisonError(validation.message);
+      if (validation.reason === 'missing-income') {
+        setShowProfileDrawer(true);
+      }
       return;
     }
 
     const { seq, signal } = comparisonGuardRef.current.begin();
     setIsEvaluatingComparison(true);
+    setComparisonResult(null);
     setComparisonError(null);
 
     try {
@@ -392,6 +440,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
       if (isAbortError(err) || !comparisonGuardRef.current.isCurrent(seq)) {
         return;
       }
+      setComparisonResult(null);
       setComparisonError(err?.message || 'Failed to compare properties.');
     } finally {
       if (comparisonGuardRef.current.isCurrent(seq)) {
@@ -402,6 +451,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
 
   const handleAddComparisonProperty = () => {
     if (comparisonProperties.length >= 4) return;
+    invalidateComparisonState();
     const newIdx = comparisonProperties.length + 1;
     setComparisonProperties((prev) => [
       ...prev,
@@ -422,10 +472,8 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
   };
 
   const handleRemoveComparisonProperty = (index: number) => {
-    comparisonGuardRef.current.cancel();
-    setIsEvaluatingComparison(false);
+    invalidateComparisonState();
     setComparisonProperties((prev) => prev.filter((_, i) => i !== index));
-    setComparisonResult(null);
   };
 
   const handleComparisonPropertyChange = (
@@ -433,6 +481,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     field: keyof PropertyFinancialProfile,
     value: any
   ) => {
+    invalidateComparisonState();
     setComparisonProperties((prev) => {
       const updated = [...prev];
       updated[index] = {
@@ -624,7 +673,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
       <div className="flex border-b border-slate-800 mb-8">
         <button
           type="button"
-          onClick={() => setActiveMode('single')}
+          onClick={() => handleSelectMode('single')}
           className={`pb-3 px-5 text-sm font-bold border-b-2 transition flex items-center gap-2 ${
             activeMode === 'single'
               ? 'border-teal-400 text-teal-300'
@@ -642,7 +691,7 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
 
         <button
           type="button"
-          onClick={() => setActiveMode('compare')}
+          onClick={() => handleSelectMode('compare')}
           className={`pb-3 px-5 text-sm font-bold border-b-2 transition flex items-center gap-2 ${
             activeMode === 'compare'
               ? 'border-teal-400 text-teal-300'
