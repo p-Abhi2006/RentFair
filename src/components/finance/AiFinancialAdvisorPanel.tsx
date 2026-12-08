@@ -22,16 +22,44 @@ interface AiFinancialAdvisorPanelProps {
   diagnosis: AiDiagnosisResponse;
   onRefreshDiagnosis?: (focusArea?: string) => void;
   isLoading?: boolean;
+  showCalculationProof?: boolean;
+  onToggleCalculationProof?: () => void;
+  customFocusArea?: string;
+  onCustomFocusAreaChange?: (val: string) => void;
 }
 
 export const AiFinancialAdvisorPanel: React.FC<AiFinancialAdvisorPanelProps> = ({
   diagnosis,
   onRefreshDiagnosis,
   isLoading = false,
+  showCalculationProof: controlledShowProof,
+  onToggleCalculationProof,
+  customFocusArea: controlledFocusArea,
+  onCustomFocusAreaChange,
 }) => {
-  const [showCalculationProof, setShowCalculationProof] = useState<boolean>(false);
-  const [customFocusArea, setCustomFocusArea] = useState<string>('');
+  const [localShowCalculationProof, setLocalShowCalculationProof] = useState<boolean>(false);
+  const [localCustomFocusArea, setLocalCustomFocusArea] = useState<string>('');
   const [isSubmittingFocus, setIsSubmittingFocus] = useState<boolean>(false);
+
+  const showCalculationProof =
+    controlledShowProof !== undefined ? controlledShowProof : localShowCalculationProof;
+  const setShowCalculationProof = (next: boolean) => {
+    if (onToggleCalculationProof) {
+      onToggleCalculationProof();
+    } else {
+      setLocalShowCalculationProof(next);
+    }
+  };
+
+  const customFocusArea =
+    controlledFocusArea !== undefined ? controlledFocusArea : localCustomFocusArea;
+  const setCustomFocusArea = (next: string) => {
+    if (onCustomFocusAreaChange) {
+      onCustomFocusAreaChange(next);
+    } else {
+      setLocalCustomFocusArea(next);
+    }
+  };
 
   const getVerdictStyle = (verdict: string) => {
     switch (verdict) {

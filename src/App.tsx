@@ -19,6 +19,24 @@ import { sortRentalListings } from './utils/listingSort';
 import { buildTabPath, resolveTabFromLocation } from './utils/routing';
 import { isAbortError } from './utils/requestLifecycle';
 import { resolveBudgetToSearchPlan } from './utils/budgetNavigation';
+import {
+  applyBudgetFormChange,
+  applyUserProfileChange,
+  createInitialAdvisorSession,
+  createInitialAffordabilitySession,
+  createInitialFinancialSession,
+  createInitialMarketCompareSession,
+  reconcileAdvisorSessionForContext,
+  type AdvisorSessionState,
+  type AffordabilitySessionState,
+  type FinancialSessionState,
+  type MarketCompareSessionState,
+} from './utils/financialSync';
+import {
+  HousingBudgetRequest,
+  HousingBudgetResponse,
+  UserFinancialContext,
+} from './types/finance';
 import { Check, X, AlertTriangle, Info, Sparkles } from 'lucide-react';
 
 const createEmptyBaseline = (location: string = '', bhk?: string | number | null): MarketBaseline => {
@@ -179,6 +197,68 @@ export const App: React.FC = () => {
 
   // Listing piped into AI Financial Advisor & Stress Test
   const [advisorListing, setAdvisorListing] = useState<RentalListing | null>(null);
+
+  // Shared cross-page financial & session state (in-memory only; fresh loads start empty)
+  const [financialSession, setFinancialSession] = useState<FinancialSessionState>(
+    createInitialFinancialSession
+  );
+  const [advisorSession, setAdvisorSession] = useState<AdvisorSessionState>(
+    createInitialAdvisorSession
+  );
+  const [affordabilitySession, setAffordabilitySession] = useState<AffordabilitySessionState>(
+    createInitialAffordabilitySession
+  );
+  const [marketCompareSession, setMarketCompareSession] = useState<MarketCompareSessionState>(
+    createInitialMarketCompareSession
+  );
+
+  const haveUserProfilesChanged = (a: UserFinancialContext, b: UserFinancialContext): boolean =>
+    a.monthlyIncome !== b.monthlyIncome ||
+    a.nonHousingLivingExpenses !== b.nonHousingLivingExpenses ||
+    a.monthlySavingsTarget !== b.monthlySavingsTarget ||
+    a.currentSavings !== b.currentSavings ||
+    a.customHousingRatioPercentage !== b.customHousingRatioPercentage;
+
+  const handleBudgetFormChange = (nextForm: HousingBudgetRequest) => {
+    setFinancialSession((prev) => {
+      const next = applyBudgetFormChange(prev, nextForm, null);
+      if (haveUserProfilesChanged(prev.userProfile, next.userProfile)) {
+        setAdvisorSession((adv) =>
+          reconcileAdvisorSessionForContext(adv, adv.property, next.userProfile)
+        );
+        setAffordabilitySession((aff) => ({
+          ...aff,
+          singleResult: null,
+          comparisonResult: null,
+        }));
+      }
+      return next;
+    });
+  };
+
+  const handleBudgetResultChange = (nextResult: HousingBudgetResponse | null) => {
+    setFinancialSession((prev) => ({
+      ...prev,
+      budgetResult: nextResult,
+    }));
+  };
+
+  const handleSharedUserProfileChange = (
+    nextUserProfile: UserFinancialContext,
+    source: 'affordability' | 'advisor'
+  ) => {
+    setFinancialSession((prev) => applyUserProfileChange(prev, nextUserProfile));
+    setAdvisorSession((adv) =>
+      reconcileAdvisorSessionForContext(adv, adv.property, nextUserProfile)
+    );
+    if (source !== 'affordability') {
+      setAffordabilitySession((aff) => ({
+        ...aff,
+        singleResult: null,
+        comparisonResult: null,
+      }));
+    }
+  };
 
   const handleTestAffordability = (listing: RentalListing) => {
     setAffordabilityListing(listing);
@@ -587,6 +667,10 @@ export const App: React.FC = () => {
           <HousingBudgetPage
             onNavigateTab={handleSelectTab}
             onApplyBudgetToSearch={handleApplyBudgetToSearch}
+            form={financialSession.budgetForm}
+            result={financialSession.budgetResult}
+            onFormChange={handleBudgetFormChange}
+            onResultChange={handleBudgetResultChange}
           />
         )}
 
@@ -595,6 +679,12 @@ export const App: React.FC = () => {
             onNavigateTab={handleSelectTab}
             pipedListing={affordabilityListing}
             onClearPipedListing={() => setAffordabilityListing(null)}
+            userProfile={financialSession.userProfile}
+            onUserProfileChange={(nextUser) =>
+              handleSharedUserProfileChange(nextUser, 'affordability')
+            }
+            sessionState={affordabilitySession}
+            onSessionStateChange={setAffordabilitySession}
           />
         )}
 
@@ -603,6 +693,12 @@ export const App: React.FC = () => {
             onNavigateTab={handleSelectTab}
             pipedListing={advisorListing}
             onClearPipedListing={() => setAdvisorListing(null)}
+            userProfile={financialSession.userProfile}
+            onUserProfileChange={(nextUser) =>
+              handleSharedUserProfileChange(nextUser, 'advisor')
+            }
+            sessionState={advisorSession}
+            onSessionStateChange={setAdvisorSession}
           />
         )}
 
@@ -655,7 +751,12 @@ export const App: React.FC = () => {
           />
         )}
 
-        {currentTab === 'market-compare' && <MarketComparePage />}
+        {currentTab === 'market-compare' && (
+          <MarketComparePage
+            sessionState={marketCompareSession}
+            onSessionStateChange={setMarketCompareSession}
+          />
+        )}
 
         {currentTab === 'saved' && (
           <SavedPage

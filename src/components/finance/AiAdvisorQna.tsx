@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  AiQnaResponse,
   PropertyFinancialProfile,
   UserFinancialContext,
 } from '../../types/finance';
@@ -11,6 +10,7 @@ import {
   isAdvisoryReady,
   validateAdvisoryInputs,
 } from '../../utils/advisorState';
+import type { QnaEntry } from '../../utils/financialSync';
 import { FinancialProvenanceBadge } from './FinancialProvenanceBadge';
 import { AdvisorFormattedText } from './AdvisorFormattedText';
 import {
@@ -22,17 +22,14 @@ import {
   Lock,
 } from 'lucide-react';
 
-interface QnaEntry {
-  question: string;
-  response: AiQnaResponse | null;
-  isLoading: boolean;
-  error: string | null;
-  askedAt: string;
-}
-
 interface AiAdvisorQnaProps {
   property: PropertyFinancialProfile | null;
   userProfile: UserFinancialContext;
+  history?: QnaEntry[];
+  contextFingerprint?: string | null;
+  onHistoryChange?: (nextHistory: QnaEntry[], contextFingerprint: string | null) => void;
+  question?: string;
+  onQuestionChange?: (nextQuestion: string) => void;
 }
 
 const SUGGESTED_PROMPTS = [
@@ -45,32 +42,94 @@ const SUGGESTED_PROMPTS = [
 export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
   property,
   userProfile,
+  history: controlledHistory,
+  contextFingerprint: controlledContextFingerprint,
+  onHistoryChange,
+  question: controlledQuestion,
+  onQuestionChange,
 }) => {
-  const [question, setQuestion] = useState<string>('');
-  const [history, setHistory] = useState<QnaEntry[]>([]);
+  const [localQuestion, setLocalQuestion] = useState<string>('');
+  const [localHistory, setLocalHistory] = useState<QnaEntry[]>([]);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
-  // Invalidate Q&A history whenever the active property or tenant profile materially changes
+  const question = controlledQuestion !== undefined ? controlledQuestion : localQuestion;
+  const setQuestion = (next: string) => {
+    if (onQuestionChange) {
+      onQuestionChange(next);
+    } else {
+      setLocalQuestion(next);
+    }
+  };
+
+  const history = controlledHistory ?? localHistory;
   const contextFingerprint = buildAdvisorContextFingerprint(property, userProfile);
+  const latestContextRef = useRef<string>(contextFingerprint);
+  latestContextRef.current = contextFingerprint;
+  const historyRef = useRef<QnaEntry[]>(history);
+  historyRef.current = history;
+
+  const setHistory = (
+    nextOrUpdater: QnaEntry[] | ((prev: QnaEntry[]) => QnaEntry[]),
+    fpOverride?: string | null
+  ) => {
+    const next =
+      typeof nextOrUpdater === 'function'
+        ? nextOrUpdater(historyRef.current)
+        : nextOrUpdater;
+    historyRef.current = next;
+    if (onHistoryChange) {
+      const fp =
+        fpOverride !== undefined
+          ? fpOverride
+          : next.length === 0
+          ? null
+          : contextFingerprint;
+      onHistoryChange(next, fp);
+    } else {
+      setLocalHistory(next);
+    }
+  };
+
+  // Invalidate Q&A history whenever the active property or tenant profile materially changes
   const activeRequestIdRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const lastContextRef = useRef<string>(contextFingerprint);
+  const lastContextRef = useRef<string>(controlledContextFingerprint ?? contextFingerprint);
 
   useEffect(() => {
+    const activeStoredFp =
+      controlledContextFingerprint !== undefined
+        ? controlledContextFingerprint
+        : lastContextRef.current;
     if (lastContextRef.current !== contextFingerprint) {
       lastContextRef.current = contextFingerprint;
+      if (activeStoredFp !== contextFingerprint) {
+        abortControllerRef.current?.abort();
+        activeRequestIdRef.current += 1;
+        setHistory([]);
+        setGlobalError(null);
+        setIsSubmitting(false);
+      }
+    } else if (historyRef.current.length > 0 && activeStoredFp !== contextFingerprint) {
       abortControllerRef.current?.abort();
       activeRequestIdRef.current += 1;
-      setHistory([]);
+      setHistory([], null);
       setGlobalError(null);
       setIsSubmitting(false);
     }
-  }, [contextFingerprint]);
+  }, [contextFingerprint, controlledContextFingerprint]);
 
   useEffect(() => {
     return () => {
+      activeRequestIdRef.current += 1;
       abortControllerRef.current?.abort();
+      // Remove incomplete loading entries on unmount so returning never shows a stuck spinner
+      if (historyRef.current.some((item) => item.isLoading)) {
+        const cleaned = historyRef.current.filter((item) => !item.isLoading);
+        if (onHistoryChange) {
+          onHistoryChange(cleaned, cleaned.length > 0 ? latestContextRef.current : null);
+        }
+      }
     };
   }, []);
 
@@ -96,6 +155,7 @@ export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const currentRequestId = ++activeRequestIdRef.current;
+    const requestFingerprint = buildAdvisorContextFingerprint(activeProperty, userProfile);
 
     setGlobalError(null);
     setQuestion('');
@@ -109,7 +169,7 @@ export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
       askedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    setHistory((prev) => [newEntry, ...prev]);
+    setHistory((prev) => [newEntry, ...prev], requestFingerprint);
 
     try {
       const res = await financeService.askAdvisor(
@@ -125,25 +185,32 @@ export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
         // Discard answer if context changed while inflight
         return;
       }
+      if (controller.signal.aborted || requestFingerprint !== latestContextRef.current) {
+        return;
+      }
 
-      setHistory((prev) =>
-        prev.map((item, idx) =>
-          idx === 0
-            ? { ...item, response: res, isLoading: false, error: null }
-            : item
-        )
+      setHistory(
+        (prev) =>
+          prev.map((item, idx) =>
+            idx === 0
+              ? { ...item, response: res, isLoading: false, error: null }
+              : item
+          ),
+        requestFingerprint
       );
     } catch (err: any) {
       if (err?.name === 'AbortError' || currentRequestId !== activeRequestIdRef.current) {
         return;
       }
       const errorMsg = err?.message || 'Failed to receive financial answer. Please retry.';
-      setHistory((prev) =>
-        prev.map((item, idx) =>
-          idx === 0
-            ? { ...item, isLoading: false, error: errorMsg }
-            : item
-        )
+      setHistory(
+        (prev) =>
+          prev.map((item, idx) =>
+            idx === 0
+              ? { ...item, isLoading: false, error: errorMsg }
+              : item
+          ),
+        requestFingerprint
       );
     } finally {
       if (currentRequestId === activeRequestIdRef.current) {

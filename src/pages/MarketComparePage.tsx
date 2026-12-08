@@ -30,6 +30,10 @@ import {
   validateComparisonLocation,
   validateMarketCompareSubmission,
 } from '../utils/marketCompareValidation';
+import {
+  createInitialMarketCompareSession,
+  type MarketCompareSessionState,
+} from '../utils/financialSync';
 
 const POPULAR_LOCALITIES = [
   'Whitefield',
@@ -46,28 +50,74 @@ const POPULAR_LOCALITIES = [
   'Banashankari',
 ];
 
-export const MarketComparePage: React.FC = () => {
-  // Location selection: default to the 4 target locations
-  const [selectedLocations, setSelectedLocations] = useState<string[]>([
-    'Whitefield',
-    'Koramangala',
-    'HSR Layout',
-    'Indiranagar',
-  ]);
+interface MarketComparePageProps {
+  sessionState?: MarketCompareSessionState;
+  onSessionStateChange?: React.Dispatch<React.SetStateAction<MarketCompareSessionState>>;
+}
 
-  const [locationInput, setLocationInput] = useState<string>('');
-  const [bhk, setBhk] = useState<string>('2');
-  const [propertyType, setPropertyType] = useState<string>('all');
-  const [furnishing, setFurnishing] = useState<string>('all');
-  const [minArea, setMinArea] = useState<string>('');
-  const [maxArea, setMaxArea] = useState<string>('');
+export const MarketComparePage: React.FC<MarketComparePageProps> = ({
+  sessionState: controlledSession,
+  onSessionStateChange,
+}) => {
+  const [localSession, setLocalSession] = useState<MarketCompareSessionState>(
+    createInitialMarketCompareSession
+  );
 
-  // Comparison API state
+  const session = controlledSession ?? localSession;
+  const setSession = onSessionStateChange ?? setLocalSession;
+
+  const {
+    selectedLocations,
+    locationInput,
+    bhk,
+    propertyType,
+    furnishing,
+    minArea,
+    maxArea,
+    error,
+    errorType,
+    comparisonData,
+    isSampleComparison,
+  } = session;
+
+  const setSessionField = <K extends keyof MarketCompareSessionState>(
+    key: K,
+    nextOrUpdater:
+      | MarketCompareSessionState[K]
+      | ((prev: MarketCompareSessionState[K]) => MarketCompareSessionState[K])
+  ) => {
+    setSession((prev) => ({
+      ...prev,
+      [key]:
+        typeof nextOrUpdater === 'function'
+          ? (
+              nextOrUpdater as (
+                p: MarketCompareSessionState[K]
+              ) => MarketCompareSessionState[K]
+            )(prev[key])
+          : nextOrUpdater,
+    }));
+  };
+
+  const setSelectedLocations = (
+    next: string[] | ((prev: string[]) => string[])
+  ) => setSessionField('selectedLocations', next);
+  const setLocationInput = (next: string) => setSessionField('locationInput', next);
+  const setBhk = (next: string) => setSessionField('bhk', next);
+  const setPropertyType = (next: string) => setSessionField('propertyType', next);
+  const setFurnishing = (next: string) => setSessionField('furnishing', next);
+  const setMinArea = (next: string) => setSessionField('minArea', next);
+  const setMaxArea = (next: string) => setSessionField('maxArea', next);
+  const setError = (next: string | null) => setSessionField('error', next);
+  const setErrorType = (next: 'validation' | 'request' | null) =>
+    setSessionField('errorType', next);
+  const setComparisonData = (next: LocationComparisonResponse | null) =>
+    setSessionField('comparisonData', next);
+  const setIsSampleComparison = (next: boolean) =>
+    setSessionField('isSampleComparison', next);
+
+  // Comparison API state (loading flag remains component-local so unmount never leaves a stuck spinner)
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [errorType, setErrorType] = useState<'validation' | 'request' | null>(null);
-  const [comparisonData, setComparisonData] = useState<LocationComparisonResponse | null>(null);
-  const [isSampleComparison, setIsSampleComparison] = useState<boolean>(false);
   const isRequestInFlightRef = useRef<boolean>(false);
   const comparisonGuardRef = useRef(createRequestGuard());
 

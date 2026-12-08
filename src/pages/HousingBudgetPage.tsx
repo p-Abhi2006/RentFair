@@ -28,14 +28,73 @@ import {
 interface HousingBudgetPageProps {
   onNavigateTab: (tab: NavTab) => void;
   onApplyBudgetToSearch?: (maxRent: number) => void;
+  form?: HousingBudgetRequest;
+  result?: HousingBudgetResponse | null;
+  onFormChange?: (nextForm: HousingBudgetRequest) => void;
+  onResultChange?: (nextResult: HousingBudgetResponse | null) => void;
+}
+
+interface HousingBudgetPageContentProps {
+  onNavigateTab: (tab: NavTab) => void;
+  onApplyBudgetToSearch?: (maxRent: number) => void;
+  form: HousingBudgetRequest;
+  result: HousingBudgetResponse | null;
+  setForm: (
+    nextOrUpdater: HousingBudgetRequest | ((prev: HousingBudgetRequest) => HousingBudgetRequest)
+  ) => void;
+  setResult: (nextResult: HousingBudgetResponse | null) => void;
 }
 
 export const HousingBudgetPage: React.FC<HousingBudgetPageProps> = ({
   onNavigateTab,
   onApplyBudgetToSearch,
+  form: controlledForm,
+  result: controlledResult,
+  onFormChange,
+  onResultChange,
 }) => {
   const [form, setForm] = useState<HousingBudgetRequest>(EMPTY_BUDGET_REQUEST);
   const [result, setResult] = useState<HousingBudgetResponse | null>(null);
+
+  if (controlledForm !== undefined && onFormChange) {
+    return (
+      <HousingBudgetPageContent
+        onNavigateTab={onNavigateTab}
+        onApplyBudgetToSearch={onApplyBudgetToSearch}
+        form={controlledForm}
+        result={controlledResult !== undefined ? controlledResult : null}
+        setForm={(nextOrUpdater) => {
+          const next =
+            typeof nextOrUpdater === 'function' ? nextOrUpdater(controlledForm) : nextOrUpdater;
+          onFormChange(next);
+        }}
+        setResult={(nextResult) => {
+          onResultChange?.(nextResult);
+        }}
+      />
+    );
+  }
+
+  return (
+    <HousingBudgetPageContent
+      onNavigateTab={onNavigateTab}
+      onApplyBudgetToSearch={onApplyBudgetToSearch}
+      form={form}
+      result={result}
+      setForm={setForm}
+      setResult={setResult}
+    />
+  );
+};
+
+const HousingBudgetPageContent: React.FC<HousingBudgetPageContentProps> = ({
+  onNavigateTab,
+  onApplyBudgetToSearch,
+  form,
+  result,
+  setForm,
+  setResult,
+}) => {
   const [isCalculating, setIsCalculating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const requestGuardRef = useRef(createRequestGuard());

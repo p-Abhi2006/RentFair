@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  PropertyFinancialProfile,
-  UserFinancialContext,
   AiDiagnosisResponse,
   HousingStressTestResponse,
+  PropertyFinancialProfile,
+  UserFinancialContext,
 } from '../types/finance';
 import {
   financeService,
@@ -23,6 +23,12 @@ import {
   isAdvisoryReady,
   validateAdvisoryInputs,
 } from '../utils/advisorState';
+import {
+  applyPipedListingToAdvisorSession,
+  createInitialAdvisorSession,
+  reconcileAdvisorSessionForContext,
+  type AdvisorSessionState,
+} from '../utils/financialSync';
 import { NavTab } from '../components/layout/Navbar';
 import { RentalListing } from '../types/rental';
 import {
@@ -42,6 +48,10 @@ interface AiAdvisorPageProps {
   onNavigateTab: (tab: NavTab) => void;
   pipedListing?: RentalListing | null;
   onClearPipedListing?: () => void;
+  userProfile?: UserFinancialContext;
+  onUserProfileChange?: (nextUser: UserFinancialContext) => void;
+  sessionState?: AdvisorSessionState;
+  onSessionStateChange?: React.Dispatch<React.SetStateAction<AdvisorSessionState>>;
 }
 
 const SAMPLE_PROPERTIES: PropertyFinancialProfile[] = [
@@ -86,58 +96,164 @@ const SAMPLE_PROPERTIES: PropertyFinancialProfile[] = [
   },
 ];
 
-const mapPipedListing = (listing: RentalListing): PropertyFinancialProfile => ({
-  propertyId: listing.id,
-  propertyTitle: listing.title || listing.locality,
-  locality: listing.locality,
-  monthlyRent: listing.rentAmount ?? 0,
-  maintenanceCharges: undefined,
-  utilityExpenses: undefined,
-  commuteExpenses: undefined,
-  otherHousingExpenses: undefined,
-  securityDeposit: listing.depositAmount || undefined,
-  brokerageFee: undefined,
-  movingAndSetupCosts: undefined,
-});
-
-export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
-  onNavigateTab,
-  pipedListing,
-  onClearPipedListing,
-}) => {
-  const [activeTab, setActiveTab] = useState<'diagnosis' | 'stress' | 'qna'>('diagnosis');
+export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = (props) => {
+  const { pipedListing } = props;
   const [userProfile, setUserProfile] = useState<UserFinancialContext>(EMPTY_USER_PROFILE);
-  const [showProfileDrawer, setShowProfileDrawer] = useState<boolean>(false);
-
-  // Property State (null on initial load unless a listing was explicitly piped)
   const [property, setProperty] = useState<PropertyFinancialProfile | null>(() => {
     if (pipedListing) {
-      return mapPipedListing(pipedListing);
+      return null;
     }
     return null;
   });
-
-  // Diagnosis State
   const [diagnosis, setDiagnosis] = useState<AiDiagnosisResponse | null>(null);
-  const [isLoadingDiagnosis, setIsLoadingDiagnosis] = useState<boolean>(false);
-  const [diagnosisError, setDiagnosisError] = useState<string | null>(null);
-
-  // Stress Test State
   const [stressTest, setStressTest] = useState<HousingStressTestResponse | null>(null);
+
+  return (
+    <AiAdvisorPageContent
+      {...props}
+      standaloneUserProfile={userProfile}
+      onStandaloneUserProfileChange={setUserProfile}
+      standaloneInitialProperty={property}
+      standaloneInitialDiagnosis={diagnosis}
+      standaloneInitialStressTest={stressTest}
+      onStandalonePropertyReset={setProperty}
+      onStandaloneDiagnosisReset={setDiagnosis}
+      onStandaloneStressTestReset={setStressTest}
+    />
+  );
+};
+
+interface AiAdvisorPageContentProps extends AiAdvisorPageProps {
+  standaloneUserProfile: UserFinancialContext;
+  onStandaloneUserProfileChange: React.Dispatch<React.SetStateAction<UserFinancialContext>>;
+  standaloneInitialProperty: PropertyFinancialProfile | null;
+  standaloneInitialDiagnosis: AiDiagnosisResponse | null;
+  standaloneInitialStressTest: HousingStressTestResponse | null;
+  onStandalonePropertyReset: React.Dispatch<React.SetStateAction<PropertyFinancialProfile | null>>;
+  onStandaloneDiagnosisReset: React.Dispatch<React.SetStateAction<AiDiagnosisResponse | null>>;
+  onStandaloneStressTestReset: React.Dispatch<React.SetStateAction<HousingStressTestResponse | null>>;
+}
+
+const AiAdvisorPageContent: React.FC<AiAdvisorPageContentProps> = ({
+  onNavigateTab,
+  pipedListing,
+  onClearPipedListing,
+  userProfile: controlledUserProfile,
+  onUserProfileChange,
+  sessionState: controlledSession,
+  onSessionStateChange,
+  standaloneUserProfile,
+  onStandaloneUserProfileChange,
+  standaloneInitialProperty,
+  standaloneInitialDiagnosis,
+  standaloneInitialStressTest,
+  onStandalonePropertyReset,
+  onStandaloneDiagnosisReset,
+  onStandaloneStressTestReset,
+}) => {
+  const [localSession, setLocalSession] = useState<AdvisorSessionState>(() => ({
+    ...createInitialAdvisorSession(),
+    property: standaloneInitialProperty,
+    diagnosis: standaloneInitialDiagnosis,
+    stressTest: standaloneInitialStressTest,
+  }));
+  const [showProfileDrawer, setShowProfileDrawer] = useState<boolean>(false);
+
+  // Loading flags remain component-local so unmount cancellation never leaves a stuck spinner
+  const [isLoadingDiagnosis, setIsLoadingDiagnosis] = useState<boolean>(false);
   const [isLoadingStress, setIsLoadingStress] = useState<boolean>(false);
-  const [stressError, setStressError] = useState<string | null>(null);
-  const [selectedStressScenarioId, setSelectedStressScenarioId] = useState<string>('COMPOUND_CRISIS');
-  const [showCustomStressControls, setShowCustomStressControls] = useState<boolean>(false);
-  const [customStressParams, setCustomStressParams] = useState<CustomStressParams>({
-    ...DEFAULT_CUSTOM_STRESS_PARAMS,
-  });
+
+  const userProfile = controlledUserProfile ?? standaloneUserProfile;
+  const setUserProfile = (
+    nextOrUpdater: UserFinancialContext | ((prev: UserFinancialContext) => UserFinancialContext)
+  ) => {
+    const next =
+      typeof nextOrUpdater === 'function' ? nextOrUpdater(userProfile) : nextOrUpdater;
+    if (onUserProfileChange) {
+      onUserProfileChange(next);
+    } else {
+      onStandaloneUserProfileChange(next);
+    }
+  };
+
+  const rawSession = controlledSession ?? localSession;
+  const setSession = onSessionStateChange ?? setLocalSession;
+  const session = reconcileAdvisorSessionForContext(
+    rawSession,
+    rawSession.property,
+    userProfile
+  );
+
+  const {
+    activeTab,
+    property,
+    diagnosis,
+    diagnosisError,
+    stressTest,
+    stressError,
+    selectedStressScenarioId,
+    showCustomStressControls,
+    customStressParams,
+    qnaHistory,
+    qnaContextFingerprint,
+    qnaDraft,
+    customFocusArea,
+    showCalculationProof,
+  } = session;
+
+  const setActiveTab = (tab: 'diagnosis' | 'stress' | 'qna') =>
+    setSession((prev) => ({ ...prev, activeTab: tab }));
+  const setProperty = (nextProperty: PropertyFinancialProfile | null) => {
+    if (nextProperty === null) onStandalonePropertyReset(null);
+    setSession((prev) => ({ ...prev, property: nextProperty }));
+  };
+  const setDiagnosis = (nextDiagnosis: AiDiagnosisResponse | null) => {
+    if (nextDiagnosis === null) onStandaloneDiagnosisReset(null);
+    setSession((prev) => ({
+      ...prev,
+      diagnosis: nextDiagnosis,
+      ...(nextDiagnosis === null ? { diagnosisFingerprint: null } : {}),
+    }));
+  };
+  const setStressTest = (nextStressTest: HousingStressTestResponse | null) => {
+    if (nextStressTest === null) onStandaloneStressTestReset(null);
+    setSession((prev) => ({
+      ...prev,
+      stressTest: nextStressTest,
+      ...(nextStressTest === null ? { stressTestFingerprint: null } : {}),
+    }));
+  };
+  const setDiagnosisError = (nextError: string | null) =>
+    setSession((prev) => ({ ...prev, diagnosisError: nextError }));
+  const setStressError = (nextError: string | null) =>
+    setSession((prev) => ({ ...prev, stressError: nextError }));
+  const setSelectedStressScenarioId = (id: string) =>
+    setSession((prev) => ({ ...prev, selectedStressScenarioId: id }));
+  const setShowCustomStressControls = (
+    nextOrUpdater: boolean | ((prev: boolean) => boolean)
+  ) =>
+    setSession((prev) => ({
+      ...prev,
+      showCustomStressControls:
+        typeof nextOrUpdater === 'function'
+          ? nextOrUpdater(prev.showCustomStressControls)
+          : nextOrUpdater,
+    }));
+  const setCustomStressParams = (params: CustomStressParams) =>
+    setSession((prev) => ({ ...prev, customStressParams: params }));
 
   // Active Async Request and Abort Tracking
   const activeRequestIdRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const customStressGuardRef = useRef(createRequestGuard());
-  const lastDiagnosisFocusRef = useRef<string | undefined>(undefined);
-  const lastSubmittedStressParamsRef = useRef<CustomStressParams | null>(null);
+  const lastDiagnosisFocusRef = useRef<string | undefined>(session.lastDiagnosisFocus);
+  const lastSubmittedStressParamsRef = useRef<CustomStressParams | null>(
+    session.lastSubmittedStressParams
+  );
+  const latestPropertyRef = useRef<PropertyFinancialProfile | null>(property);
+  const latestUserProfileRef = useRef<UserFinancialContext>(userProfile);
+  latestPropertyRef.current = property;
+  latestUserProfileRef.current = userProfile;
 
   const invalidateAnalysis = () => {
     abortControllerRef.current?.abort();
@@ -147,8 +263,19 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
     lastSubmittedStressParamsRef.current = null;
     setDiagnosis(null);
     setStressTest(null);
-    setDiagnosisError(null);
-    setStressError(null);
+    setSession((prev) => ({
+      ...prev,
+      diagnosis: null,
+      diagnosisFingerprint: null,
+      diagnosisError: null,
+      lastDiagnosisFocus: undefined,
+      stressTest: null,
+      stressTestFingerprint: null,
+      stressError: null,
+      lastSubmittedStressParams: null,
+      qnaHistory: [],
+      qnaContextFingerprint: null,
+    }));
     setIsLoadingDiagnosis(false);
     setIsLoadingStress(false);
   };
@@ -161,17 +288,25 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
     };
   }, []);
 
-  // Sync if pipedListing changes
+  // Reconcile stale results if userProfile changed while away from Advisor
+  useEffect(() => {
+    setSession((prev) =>
+      reconcileAdvisorSessionForContext(prev, prev.property, userProfile)
+    );
+  }, [userProfile]);
+
+  // Consume newly pipedListing once without reapplying on future tab revisits
   useEffect(() => {
     if (pipedListing) {
-      const newProp = mapPipedListing(pipedListing);
-      if (
-        buildAdvisorContextFingerprint(newProp, userProfile) !==
-        buildAdvisorContextFingerprint(property, userProfile)
-      ) {
-        invalidateAnalysis();
-      }
-      setProperty(newProp);
+      abortControllerRef.current?.abort();
+      activeRequestIdRef.current += 1;
+      customStressGuardRef.current.cancel();
+      setIsLoadingDiagnosis(false);
+      setIsLoadingStress(false);
+      setSession((prev) =>
+        applyPipedListingToAdvisorSession(prev, pipedListing, userProfile)
+      );
+      onClearPipedListing?.();
     }
   }, [pipedListing]);
 
@@ -192,6 +327,7 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
       return;
     }
     const validProperty = propToEvaluate as PropertyFinancialProfile;
+    const requestFingerprint = buildAdvisorContextFingerprint(validProperty, userToEvaluate);
 
     abortControllerRef.current?.abort();
     const controller = new AbortController();
@@ -217,13 +353,40 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
         return;
       }
 
-      setDiagnosis(diagRes);
+      const latestFingerprint = buildAdvisorContextFingerprint(
+        latestPropertyRef.current,
+        latestUserProfileRef.current
+      );
+      if (controller.signal.aborted || requestFingerprint !== latestFingerprint) {
+        return;
+      }
+
+      setSession((prev) => {
+        const sessionFingerprint = buildAdvisorContextFingerprint(
+          prev.property,
+          latestUserProfileRef.current
+        );
+        if (requestFingerprint !== sessionFingerprint) {
+          return prev;
+        }
+        return {
+          ...prev,
+          diagnosis: diagRes,
+          diagnosisFingerprint: requestFingerprint,
+          diagnosisError: null,
+          lastDiagnosisFocus: focusArea,
+        };
+      });
     } catch (err: any) {
       if (isAbortError(err) || currentRequestId !== activeRequestIdRef.current) {
         return; // Aborted or superseded by newer request; suppress error
       }
-      setDiagnosis(null);
-      setDiagnosisError(err?.message || 'Failed to complete AI financial diagnosis.');
+      setSession((prev) => ({
+        ...prev,
+        diagnosis: null,
+        diagnosisFingerprint: null,
+        diagnosisError: err?.message || 'Failed to complete AI financial diagnosis.',
+      }));
     } finally {
       if (currentRequestId === activeRequestIdRef.current) {
         setIsLoadingDiagnosis(false);
@@ -255,8 +418,16 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
     setStressTest(null);
     setIsLoadingDiagnosis(true);
     setIsLoadingStress(true);
-    setDiagnosisError(null);
-    setStressError(null);
+    setSession((prev) => ({
+      ...prev,
+      diagnosis: null,
+      diagnosisFingerprint: null,
+      diagnosisError: null,
+      stressTest: null,
+      stressTestFingerprint: null,
+      stressError: null,
+      lastSubmittedStressParams: null,
+    }));
     lastSubmittedStressParamsRef.current = null;
 
     await Promise.allSettled([
@@ -282,9 +453,22 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
     setProperty(null);
     setDiagnosis(null);
     setStressTest(null);
-    setSelectedStressScenarioId('COMPOUND_CRISIS');
-    setShowCustomStressControls(false);
-    setCustomStressParams({ ...DEFAULT_CUSTOM_STRESS_PARAMS });
+    setSession((prev) => ({
+      ...prev,
+      property: null,
+      diagnosis: null,
+      diagnosisFingerprint: null,
+      stressTest: null,
+      stressTestFingerprint: null,
+      selectedStressScenarioId: 'COMPOUND_CRISIS',
+      showCustomStressControls: false,
+      customStressParams: { ...DEFAULT_CUSTOM_STRESS_PARAMS },
+      qnaHistory: [],
+      qnaContextFingerprint: null,
+      qnaDraft: '',
+      customFocusArea: '',
+      showCalculationProof: false,
+    }));
   };
 
   const handleRerunCustomStress = async (
@@ -305,6 +489,7 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
       return;
     }
     const validProperty = activeProperty as PropertyFinancialProfile;
+    const requestFingerprint = buildAdvisorContextFingerprint(validProperty, activeUser);
 
     lastSubmittedStressParamsRef.current = customParams ?? null;
     const { seq, signal } = customStressGuardRef.current.begin();
@@ -325,10 +510,33 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
         },
         { signal }
       );
-      if (signal.aborted || !customStressGuardRef.current.isCurrent(seq)) {
+      const latestFingerprint = buildAdvisorContextFingerprint(
+        latestPropertyRef.current,
+        latestUserProfileRef.current
+      );
+      if (
+        signal.aborted ||
+        !customStressGuardRef.current.isCurrent(seq) ||
+        requestFingerprint !== latestFingerprint
+      ) {
         return;
       }
-      setStressTest(res);
+      setSession((prev) => {
+        const sessionFingerprint = buildAdvisorContextFingerprint(
+          prev.property,
+          latestUserProfileRef.current
+        );
+        if (requestFingerprint !== sessionFingerprint) {
+          return prev;
+        }
+        return {
+          ...prev,
+          stressTest: res,
+          stressTestFingerprint: requestFingerprint,
+          stressError: null,
+          lastSubmittedStressParams: customParams ?? null,
+        };
+      });
     } catch (err: any) {
       if (isAbortError(err) || !customStressGuardRef.current.isCurrent(seq)) {
         return;
@@ -779,6 +987,17 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
                 diagnosis={diagnosis}
                 onRefreshDiagnosis={handleRefineDiagnosis}
                 isLoading={isLoadingDiagnosis}
+                showCalculationProof={showCalculationProof}
+                onToggleCalculationProof={() =>
+                  setSession((prev) => ({
+                    ...prev,
+                    showCalculationProof: !prev.showCalculationProof,
+                  }))
+                }
+                customFocusArea={customFocusArea}
+                onCustomFocusAreaChange={(val) =>
+                  setSession((prev) => ({ ...prev, customFocusArea: val }))
+                }
               />
             ) : !diagnosisError ? (
               <div className="rounded-2xl bg-gradient-to-r from-purple-950/50 to-slate-900 border border-purple-500/40 p-8 text-center flex flex-col items-center justify-center space-y-4 shadow-xl">
@@ -858,6 +1077,19 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
             <AiAdvisorQna
               property={property}
               userProfile={userProfile}
+              history={qnaHistory}
+              contextFingerprint={qnaContextFingerprint}
+              onHistoryChange={(nextHistory, fp) =>
+                setSession((prev) => ({
+                  ...prev,
+                  qnaHistory: nextHistory,
+                  qnaContextFingerprint: fp,
+                }))
+              }
+              question={qnaDraft}
+              onQuestionChange={(nextQuestion) =>
+                setSession((prev) => ({ ...prev, qnaDraft: nextQuestion }))
+              }
             />
           </div>
         </>

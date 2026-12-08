@@ -18,6 +18,10 @@ import {
   validateComparisonInputs,
   validateSingleAffordabilityInputs,
 } from '../utils/affordabilityState';
+import {
+  createInitialAffordabilitySession,
+  type AffordabilitySessionState,
+} from '../utils/financialSync';
 import { useUnmountCleanup } from '../hooks/useUnmountCleanup';
 import { NavTab } from '../components/layout/Navbar';
 import { RentalListing } from '../types/rental';
@@ -44,6 +48,10 @@ interface RentalAffordabilityPageProps {
   onNavigateTab: (tab: NavTab) => void;
   pipedListing?: RentalListing | null;
   onClearPipedListing?: () => void;
+  userProfile?: UserFinancialContext;
+  onUserProfileChange?: (nextUser: UserFinancialContext) => void;
+  sessionState?: AffordabilitySessionState;
+  onSessionStateChange?: React.Dispatch<React.SetStateAction<AffordabilitySessionState>>;
 }
 
 const EMPTY_USER_PROFILE: UserFinancialContext = {
@@ -124,45 +132,96 @@ const DEMO_COMPARISON_PROPERTIES: PropertyFinancialProfile[] = [
   },
 ];
 
-export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = ({
+export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (props) => {
+  const [comparisonProperties] = useState<PropertyFinancialProfile[]>([]);
+  return (
+    <RentalAffordabilityPageContent
+      {...props}
+      initialComparisonProperties={comparisonProperties}
+    />
+  );
+};
+
+const RentalAffordabilityPageContent: React.FC<
+  RentalAffordabilityPageProps & { initialComparisonProperties: PropertyFinancialProfile[] }
+> = ({
   onNavigateTab,
   pipedListing,
   onClearPipedListing,
+  userProfile: controlledUserProfile,
+  onUserProfileChange,
+  sessionState: controlledSession,
+  onSessionStateChange,
+  initialComparisonProperties,
 }) => {
-  const [activeMode, setActiveMode] = useState<'single' | 'compare'>('single');
-  const [userProfile, setUserProfile] = useState<UserFinancialContext>({ ...EMPTY_USER_PROFILE });
+  const [localUserProfile, setLocalUserProfile] = useState<UserFinancialContext>({ ...EMPTY_USER_PROFILE });
+  const [localSession, setLocalSession] = useState<AffordabilitySessionState>(() => ({
+    ...createInitialAffordabilitySession(),
+    comparisonProperties: initialComparisonProperties,
+  }));
   const [showProfileDrawer, setShowProfileDrawer] = useState<boolean>(false);
 
-  // --- Single Property State ---
-  const [singleProperty, setSingleProperty] = useState<PropertyFinancialProfile>(() => {
-    if (pipedListing) {
-      const rent = pipedListing.rentAmount || 0;
-      return {
-        propertyId: pipedListing.id,
-        propertyTitle: pipedListing.title || '',
-        locality: pipedListing.locality || '',
-        monthlyRent: rent,
-        maintenanceCharges: 0,
-        utilityExpenses: 0,
-        commuteExpenses: 0,
-        otherHousingExpenses: 0,
-        securityDeposit: pipedListing.depositAmount || (rent ? rent * 3 : 0),
-        brokerageFee: 0,
-        movingAndSetupCosts: 0,
-      };
+  const userProfile = controlledUserProfile ?? localUserProfile;
+  const setUserProfile = (nextUser: UserFinancialContext) => {
+    if (onUserProfileChange) {
+      onUserProfileChange(nextUser);
+    } else {
+      setLocalUserProfile(nextUser);
     }
-    return { ...EMPTY_SINGLE_PROPERTY };
-  });
+  };
 
-  const [singleResult, setSingleResult] = useState<SingleAffordabilityResponse | null>(null);
+  const session = controlledSession ?? localSession;
+  const setSession = onSessionStateChange ?? setLocalSession;
+
+  const {
+    activeMode,
+    singleProperty,
+    singleResult,
+    singleError,
+    comparisonProperties,
+    comparisonResult,
+    comparisonError,
+  } = session;
+
+  const setSessionField = <K extends keyof AffordabilitySessionState>(
+    key: K,
+    nextOrUpdater:
+      | AffordabilitySessionState[K]
+      | ((prev: AffordabilitySessionState[K]) => AffordabilitySessionState[K])
+  ) => {
+    setSession((prev) => ({
+      ...prev,
+      [key]:
+        typeof nextOrUpdater === 'function'
+          ? (
+              nextOrUpdater as (
+                p: AffordabilitySessionState[K]
+              ) => AffordabilitySessionState[K]
+            )(prev[key])
+          : nextOrUpdater,
+    }));
+  };
+
+  const setActiveMode = (mode: 'single' | 'compare') => setSessionField('activeMode', mode);
+  const setSingleProperty = (
+    next: PropertyFinancialProfile | ((prev: PropertyFinancialProfile) => PropertyFinancialProfile)
+  ) => setSessionField('singleProperty', next);
+  const setSingleResult = (next: SingleAffordabilityResponse | null) =>
+    setSessionField('singleResult', next);
+  const setSingleError = (next: string | null) => setSessionField('singleError', next);
+  const setComparisonProperties = (
+    next:
+      | PropertyFinancialProfile[]
+      | ((prev: PropertyFinancialProfile[]) => PropertyFinancialProfile[])
+  ) => setSessionField('comparisonProperties', next);
+  const setComparisonResult = (next: MultiPropertyComparisonResponse | null) =>
+    setSessionField('comparisonResult', next);
+  const setComparisonError = (next: string | null) =>
+    setSessionField('comparisonError', next);
+
+  // Loading flags remain component-local so unmount cancellation never leaves a stuck spinner
   const [isEvaluatingSingle, setIsEvaluatingSingle] = useState<boolean>(false);
-  const [singleError, setSingleError] = useState<string | null>(null);
-
-  // --- Comparison State (Up to 4 Properties) ---
-  const [comparisonProperties, setComparisonProperties] = useState<PropertyFinancialProfile[]>([]);
-  const [comparisonResult, setComparisonResult] = useState<MultiPropertyComparisonResponse | null>(null);
   const [isEvaluatingComparison, setIsEvaluatingComparison] = useState<boolean>(false);
-  const [comparisonError, setComparisonError] = useState<string | null>(null);
 
   const singleGuardRef = useRef(createRequestGuard());
   const comparisonGuardRef = useRef(createRequestGuard());
@@ -264,31 +323,31 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
     setSingleProperty((prev) => ({ ...prev, [field]: value }));
   };
 
-  // If a listing is piped in from rental search cards, populate single property
+  // If a listing is piped in from rental search cards, populate single property and consume once
   useEffect(() => {
     if (pipedListing) {
-      const rent = pipedListing.rentAmount || 0;
-      const deposit = pipedListing.depositAmount || undefined;
+      const rent = pipedListing.rentAmount ?? 0;
       const newProp: PropertyFinancialProfile = {
         propertyId: pipedListing.id,
-        propertyTitle: pipedListing.title || '',
-        locality: pipedListing.locality || '',
+        propertyTitle: pipedListing.title || pipedListing.locality,
+        locality: pipedListing.locality,
         monthlyRent: rent,
         maintenanceCharges: undefined,
         utilityExpenses: undefined,
         commuteExpenses: undefined,
         otherHousingExpenses: undefined,
-        securityDeposit: deposit,
+        securityDeposit: pipedListing.depositAmount || undefined,
         brokerageFee: undefined,
         movingAndSetupCosts: undefined,
       };
       setSingleProperty(newProp);
       setActiveMode('single');
       if (isPositiveFinite(userProfile.monthlyIncome) && isPositiveFinite(rent)) {
-        handleEvaluateSingle(newProp, userProfile);
+        void handleEvaluateSingle(newProp, userProfile);
       } else {
         invalidateSingleState();
       }
+      onClearPipedListing?.();
     }
   }, [pipedListing]);
 
