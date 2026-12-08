@@ -14,6 +14,15 @@ import { HousingStressTestDashboard } from '../components/finance/HousingStressT
 import { AiAdvisorQna } from '../components/finance/AiAdvisorQna';
 import { formatInr } from '../utils/formatters';
 import { createRequestGuard, isAbortError } from '../utils/requestLifecycle';
+import {
+  buildAdvisorContextFingerprint,
+  CustomStressParams,
+  DEFAULT_CUSTOM_STRESS_PARAMS,
+  hasValidPropertyRent,
+  hasValidUserIncome,
+  isAdvisoryReady,
+  validateAdvisoryInputs,
+} from '../utils/advisorState';
 import { NavTab } from '../components/layout/Navbar';
 import { RentalListing } from '../types/rental';
 import {
@@ -117,16 +126,25 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
   const [stressTest, setStressTest] = useState<HousingStressTestResponse | null>(null);
   const [isLoadingStress, setIsLoadingStress] = useState<boolean>(false);
   const [stressError, setStressError] = useState<string | null>(null);
+  const [selectedStressScenarioId, setSelectedStressScenarioId] = useState<string>('COMPOUND_CRISIS');
+  const [showCustomStressControls, setShowCustomStressControls] = useState<boolean>(false);
+  const [customStressParams, setCustomStressParams] = useState<CustomStressParams>({
+    ...DEFAULT_CUSTOM_STRESS_PARAMS,
+  });
 
   // Active Async Request and Abort Tracking
   const activeRequestIdRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const customStressGuardRef = useRef(createRequestGuard());
+  const lastDiagnosisFocusRef = useRef<string | undefined>(undefined);
+  const lastSubmittedStressParamsRef = useRef<CustomStressParams | null>(null);
 
   const invalidateAnalysis = () => {
     abortControllerRef.current?.abort();
     activeRequestIdRef.current += 1;
     customStressGuardRef.current.cancel();
+    lastDiagnosisFocusRef.current = undefined;
+    lastSubmittedStressParamsRef.current = null;
     setDiagnosis(null);
     setStressTest(null);
     setDiagnosisError(null);
@@ -146,33 +164,91 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
   // Sync if pipedListing changes
   useEffect(() => {
     if (pipedListing) {
-      invalidateAnalysis();
       const newProp = mapPipedListing(pipedListing);
+      if (
+        buildAdvisorContextFingerprint(newProp, userProfile) !==
+        buildAdvisorContextFingerprint(property, userProfile)
+      ) {
+        invalidateAnalysis();
+      }
       setProperty(newProp);
     }
   }, [pipedListing]);
+
+  const runDiagnosisRequest = async (
+    propToEvaluate: PropertyFinancialProfile | null,
+    userToEvaluate: UserFinancialContext,
+    focusArea?: string
+  ) => {
+    const validation = validateAdvisoryInputs(propToEvaluate, userToEvaluate);
+    if (!validation.valid) {
+      abortControllerRef.current?.abort();
+      activeRequestIdRef.current += 1;
+      setIsLoadingDiagnosis(false);
+      setDiagnosisError(validation.message);
+      if (validation.reason === 'missing-income') {
+        setShowProfileDrawer(true);
+      }
+      return;
+    }
+    const validProperty = propToEvaluate as PropertyFinancialProfile;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const currentRequestId = ++activeRequestIdRef.current;
+    lastDiagnosisFocusRef.current = focusArea;
+
+    setIsLoadingDiagnosis(true);
+    setDiagnosisError(null);
+
+    try {
+      const diagRes = await financeService.diagnoseHousing(
+        {
+          property: validProperty,
+          userProfile: userToEvaluate,
+          specificFocusArea: focusArea,
+        },
+        { signal: controller.signal }
+      );
+
+      if (currentRequestId !== activeRequestIdRef.current) {
+        // Discard stale response if context or property changed while request was in progress
+        return;
+      }
+
+      setDiagnosis(diagRes);
+    } catch (err: any) {
+      if (isAbortError(err) || currentRequestId !== activeRequestIdRef.current) {
+        return; // Aborted or superseded by newer request; suppress error
+      }
+      setDiagnosis(null);
+      setDiagnosisError(err?.message || 'Failed to complete AI financial diagnosis.');
+    } finally {
+      if (currentRequestId === activeRequestIdRef.current) {
+        setIsLoadingDiagnosis(false);
+      }
+    }
+  };
 
   const loadAllAdvisoryData = async (
     propToEvaluate: PropertyFinancialProfile | null,
     userToEvaluate: UserFinancialContext,
     focusArea?: string
   ) => {
-    if (!propToEvaluate || !propToEvaluate.monthlyRent || propToEvaluate.monthlyRent <= 0) {
-      setDiagnosisError('Please select or configure a rental property to evaluate.');
+    const validation = validateAdvisoryInputs(propToEvaluate, userToEvaluate);
+    if (!validation.valid) {
+      abortControllerRef.current?.abort();
+      activeRequestIdRef.current += 1;
+      customStressGuardRef.current.cancel();
+      setIsLoadingDiagnosis(false);
+      setIsLoadingStress(false);
+      setDiagnosisError(validation.message);
+      if (validation.reason === 'missing-income') {
+        setShowProfileDrawer(true);
+      }
       return;
     }
-
-    if (!userToEvaluate.monthlyIncome || userToEvaluate.monthlyIncome <= 0) {
-      setDiagnosisError('Please configure your net monthly take-home income in the Tenant Budget Profile.');
-      setShowProfileDrawer(true);
-      return;
-    }
-
-    abortControllerRef.current?.abort();
-    customStressGuardRef.current.cancel();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    const currentRequestId = ++activeRequestIdRef.current;
 
     // Invalidate old results immediately on new request
     setDiagnosis(null);
@@ -181,50 +257,21 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
     setIsLoadingStress(true);
     setDiagnosisError(null);
     setStressError(null);
+    lastSubmittedStressParamsRef.current = null;
 
-    try {
-      const [diagRes, stressRes] = await Promise.all([
-        financeService.diagnoseHousing(
-          {
-            property: propToEvaluate,
-            userProfile: userToEvaluate,
-            specificFocusArea: focusArea,
-          },
-          { signal: controller.signal }
-        ),
-        financeService.executeStressTest(
-          {
-            property: propToEvaluate,
-            userProfile: userToEvaluate,
-          },
-          { signal: controller.signal }
-        ),
-      ]);
-
-      if (currentRequestId !== activeRequestIdRef.current) {
-        // Discard stale response if context or property changed while request was in progress
-        return;
-      }
-
-      setDiagnosis(diagRes);
-      setStressTest(stressRes);
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || currentRequestId !== activeRequestIdRef.current) {
-        return; // Aborted or superseded by newer request; suppress error
-      }
-      const msg = err?.message || 'Failed to complete advisory calculation.';
-      setDiagnosisError(msg);
-      setStressError(msg);
-    } finally {
-      if (currentRequestId === activeRequestIdRef.current) {
-        setIsLoadingDiagnosis(false);
-        setIsLoadingStress(false);
-      }
-    }
+    await Promise.allSettled([
+      runDiagnosisRequest(propToEvaluate, userToEvaluate, focusArea),
+      handleRerunCustomStress(undefined, propToEvaluate, userToEvaluate),
+    ]);
   };
 
   const handleSelectSample = (sample: PropertyFinancialProfile) => {
-    invalidateAnalysis();
+    if (
+      buildAdvisorContextFingerprint(sample, userProfile) !==
+      buildAdvisorContextFingerprint(property, userProfile)
+    ) {
+      invalidateAnalysis();
+    }
     if (onClearPipedListing) onClearPipedListing();
     setProperty(sample);
   };
@@ -235,25 +282,46 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
     setProperty(null);
     setDiagnosis(null);
     setStressTest(null);
+    setSelectedStressScenarioId('COMPOUND_CRISIS');
+    setShowCustomStressControls(false);
+    setCustomStressParams({ ...DEFAULT_CUSTOM_STRESS_PARAMS });
   };
 
-  const handleRerunCustomStress = async (customParams: {
-    incomeReduction: number;
-    rentEscalation: number;
-    expenseInflation: number;
-  }) => {
-    if (!property) return;
+  const handleRerunCustomStress = async (
+    customParams?: CustomStressParams,
+    propOverride?: PropertyFinancialProfile | null,
+    userOverride?: UserFinancialContext
+  ) => {
+    const activeProperty = propOverride !== undefined ? propOverride : property;
+    const activeUser = userOverride !== undefined ? userOverride : userProfile;
+    const validation = validateAdvisoryInputs(activeProperty, activeUser);
+    if (!validation.valid) {
+      customStressGuardRef.current.cancel();
+      setIsLoadingStress(false);
+      setStressError(validation.message);
+      if (validation.reason === 'missing-income') {
+        setShowProfileDrawer(true);
+      }
+      return;
+    }
+    const validProperty = activeProperty as PropertyFinancialProfile;
+
+    lastSubmittedStressParamsRef.current = customParams ?? null;
     const { seq, signal } = customStressGuardRef.current.begin();
     setIsLoadingStress(true);
     setStressError(null);
     try {
       const res = await financeService.executeStressTest(
         {
-          property,
-          userProfile,
-          customIncomeReductionPercentage: customParams.incomeReduction,
-          customRentEscalationPercentage: customParams.rentEscalation,
-          customUtilityCommuteInflationPercentage: customParams.expenseInflation,
+          property: validProperty,
+          userProfile: activeUser,
+          ...(customParams
+            ? {
+                customIncomeReductionPercentage: customParams.incomeReduction,
+                customRentEscalationPercentage: customParams.rentEscalation,
+                customUtilityCommuteInflationPercentage: customParams.expenseInflation,
+              }
+            : {}),
         },
         { signal }
       );
@@ -274,8 +342,12 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
   };
 
   const handleRefineDiagnosis = (focusArea?: string) => {
-    loadAllAdvisoryData(property, userProfile, focusArea);
+    runDiagnosisRequest(property, userProfile, focusArea);
   };
+
+  const validPropertyRent = hasValidPropertyRent(property);
+  const validUserIncome = hasValidUserIncome(userProfile);
+  const isReady = isAdvisoryReady(property, userProfile);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fadeIn">
@@ -304,13 +376,13 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
             <Wallet className="w-4 h-4 text-rf-teal" />
             <span>Tenant Budget Profile</span>
             <span className="text-[10px] text-rf-teal font-bold bg-rf-teal/10 px-1.5 py-0.5 rounded border border-rf-teal/30">
-              {userProfile.monthlyIncome > 0 ? `${formatInr(userProfile.monthlyIncome)}/mo` : 'Set Income'}
+              {validUserIncome ? `${formatInr(userProfile.monthlyIncome)}/mo` : 'Set Income'}
             </span>
           </button>
 
           <button
             onClick={() => loadAllAdvisoryData(property, userProfile)}
-            disabled={isLoadingDiagnosis || isLoadingStress || !property || userProfile.monthlyIncome <= 0}
+            disabled={isLoadingDiagnosis || isLoadingStress || !isReady}
             className="p-2 text-slate-400 hover:text-white rounded-xl bg-rf-bg-secondary border border-rf-border hover:bg-slate-800 transition-all disabled:opacity-50"
             title="Refresh Analysis"
           >
@@ -459,7 +531,7 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
             <button
               onClick={() => {
                 setShowProfileDrawer(false);
-                if (property && userProfile.monthlyIncome > 0) {
+                if (isAdvisoryReady(property, userProfile)) {
                   loadAllAdvisoryData(property, userProfile);
                 }
               }}
@@ -537,6 +609,11 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
         >
           <Sparkles className="w-4 h-4 text-purple-400" />
           <span>AI Financial Diagnosis</span>
+          {diagnosisError && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-rose-950/70 text-rose-300 border border-rose-700/60">
+              Error
+            </span>
+          )}
         </button>
 
         <button
@@ -548,6 +625,11 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
         >
           <Activity className="w-4 h-4 text-rose-400" />
           <span>Housing Stress Testing (4 Shocks)</span>
+          {stressError && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-950/70 text-amber-300 border border-amber-700/60">
+              Error
+            </span>
+          )}
         </button>
 
         <button
@@ -562,180 +644,224 @@ export const AiAdvisorPage: React.FC<AiAdvisorPageProps> = ({
         </button>
       </div>
 
-      {/* Error Displays */}
-      {(diagnosisError || stressError) && (
+      {/* Independent Operation Error Displays */}
+      {diagnosisError && (
         <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-800 text-rose-300 text-xs flex items-center gap-2.5">
           <AlertTriangle className="w-5 h-5 shrink-0 text-rose-400" />
           <div className="flex-1">
-            <span className="font-bold">Engine Notice: </span>
-            <span>{diagnosisError || stressError}</span>
+            <span className="font-bold">AI Diagnosis Notice: </span>
+            <span>{diagnosisError}</span>
           </div>
-          <button
-            onClick={() => loadAllAdvisoryData(property, userProfile)}
-            className="px-3 py-1 bg-rose-900/60 hover:bg-rose-900 rounded-lg text-white font-mono text-[11px]"
-          >
-            Retry
-          </button>
+          {isReady && (
+            <button
+              type="button"
+              onClick={() => runDiagnosisRequest(property, userProfile, lastDiagnosisFocusRef.current)}
+              disabled={isLoadingDiagnosis}
+              className="px-3 py-1 bg-rose-900/60 hover:bg-rose-900 rounded-lg text-white font-mono text-[11px] disabled:opacity-50"
+            >
+              {isLoadingDiagnosis ? 'Retrying...' : 'Retry Diagnosis'}
+            </button>
+          )}
         </div>
       )}
 
-      {/* Content Rendering: Empty State vs Ready Prompt vs Active Tabs */}
-      {(() => {
-        if (!property || !userProfile.monthlyIncome || userProfile.monthlyIncome <= 0) {
-          return (
-            <div className="rounded-2xl bg-rf-bg-secondary/40 border border-rf-border p-8 sm:p-12 text-center flex flex-col items-center justify-center min-h-[440px] space-y-5">
-              <div className="w-16 h-16 rounded-2xl bg-purple-950/40 border border-purple-700/50 flex items-center justify-center">
-                <Sparkles className="w-8 h-8 text-purple-400" />
-              </div>
-              <div className="max-w-lg">
-                <h2 className="text-lg font-bold font-mono text-white">AI Financial Advisor & Stress Simulation</h2>
-                <p className="text-xs text-slate-300 mt-2 leading-relaxed font-sans">
-                  Get LLM-grounded lease negotiation tactics and simulate 4 macroeconomic shocks against verified mathematical proofs. To begin, configure a rental property and your monthly income.
-                </p>
-              </div>
+      {stressError && (
+        <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-800 text-amber-200 text-xs flex items-center gap-2.5">
+          <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400" />
+          <div className="flex-1">
+            <span className="font-bold">Stress Simulation Notice: </span>
+            <span>{stressError}</span>
+          </div>
+          {isReady && (
+            <button
+              type="button"
+              onClick={() => handleRerunCustomStress(lastSubmittedStressParamsRef.current ?? undefined)}
+              disabled={isLoadingStress}
+              className="px-3 py-1 bg-amber-900/60 hover:bg-amber-900 rounded-lg text-white font-mono text-[11px] disabled:opacity-50"
+            >
+              {isLoadingStress ? 'Retrying...' : 'Retry Stress Test'}
+            </button>
+          )}
+        </div>
+      )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl w-full text-left pt-2">
-                <div className={`p-4 rounded-xl border ${property ? 'bg-emerald-950/20 border-emerald-500/30' : 'bg-slate-900/80 border-slate-800'}`}>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[11px] font-mono font-bold uppercase text-slate-300 flex items-center gap-1.5">
-                      <Building2 className="w-4 h-4 text-cyan-400" /> 1. Rental Property
-                    </span>
-                    {property ? (
-                      <span className="text-[10px] text-emerald-300 font-mono">Configured</span>
-                    ) : (
-                      <span className="text-[10px] text-amber-400 font-mono">Required</span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-snug mb-3 font-sans">
-                    {property
-                      ? `${property.propertyTitle} (${formatInr(property.monthlyRent)}/mo)`
-                      : 'Select an optional sample property above or choose an active listing from Explore Rentals.'}
-                  </p>
-                  {!property && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {SAMPLE_PROPERTIES.map((samp) => (
-                        <button
-                          key={samp.propertyId}
-                          type="button"
-                          onClick={() => handleSelectSample(samp)}
-                          className="text-[10px] font-mono px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-                        >
-                          {samp.locality} ({formatInr(samp.monthlyRent)}/mo)
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+      {/* Content Rendering: Setup/Empty State vs Persistent Active Tabs */}
+      {!isReady ? (
+        <div className="rounded-2xl bg-rf-bg-secondary/40 border border-rf-border p-8 sm:p-12 text-center flex flex-col items-center justify-center min-h-[440px] space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-purple-950/40 border border-purple-700/50 flex items-center justify-center">
+            <Sparkles className="w-8 h-8 text-purple-400" />
+          </div>
+          <div className="max-w-lg">
+            <h2 className="text-lg font-bold font-mono text-white">AI Financial Advisor & Stress Simulation</h2>
+            <p className="text-xs text-slate-300 mt-2 leading-relaxed font-sans">
+              Get LLM-grounded lease negotiation tactics and simulate 4 macroeconomic shocks against verified mathematical proofs. To begin, configure a rental property with a valid monthly rent greater than ₹0 and your monthly income.
+            </p>
+          </div>
 
-                <div className={`p-4 rounded-xl border ${(userProfile.monthlyIncome && userProfile.monthlyIncome > 0) ? 'bg-emerald-950/20 border-emerald-500/30' : 'bg-slate-900/80 border-slate-800'}`}>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[11px] font-mono font-bold uppercase text-slate-300 flex items-center gap-1.5">
-                      <Wallet className="w-4 h-4 text-rf-teal" /> 2. Tenant Net Income
-                    </span>
-                    {(userProfile.monthlyIncome && userProfile.monthlyIncome > 0) ? (
-                      <span className="text-[10px] text-emerald-300 font-mono">Configured</span>
-                    ) : (
-                      <span className="text-[10px] text-amber-400 font-mono">Required</span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-snug mb-3 font-sans">
-                    {(userProfile.monthlyIncome && userProfile.monthlyIncome > 0)
-                      ? `${formatInr(userProfile.monthlyIncome)}/mo take-home pay`
-                      : 'Your post-tax monthly earnings are required to compute sustainable rent ratios and downside reserves.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowProfileDrawer(true)}
-                    className="text-[10px] font-mono px-3 py-1.5 rounded-lg bg-rf-teal/20 text-rf-teal border border-rf-teal/40 hover:bg-rf-teal/30 transition flex items-center gap-1"
-                  >
-                    <Sliders className="w-3 h-3" />
-                    <span>Configure Tenant Profile</span>
-                  </button>
-                </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl w-full text-left pt-2">
+            <div className={`p-4 rounded-xl border ${validPropertyRent ? 'bg-emerald-950/20 border-emerald-500/30' : 'bg-slate-900/80 border-slate-800'}`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-mono font-bold uppercase text-slate-300 flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-cyan-400" /> 1. Rental Property
+                </span>
+                {validPropertyRent ? (
+                  <span className="text-[10px] text-emerald-300 font-mono">Configured</span>
+                ) : property ? (
+                  <span className="text-[10px] text-rose-400 font-mono">Invalid Rent</span>
+                ) : (
+                  <span className="text-[10px] text-amber-400 font-mono">Required</span>
+                )}
               </div>
+              <p className="text-[11px] text-slate-400 leading-snug mb-3 font-sans">
+                {validPropertyRent && property
+                  ? `${property.propertyTitle} (${formatInr(property.monthlyRent)}/mo)`
+                  : property
+                  ? `Selected property "${property.propertyTitle || property.locality || 'Current Selection'}" does not have a valid monthly rent greater than ₹0. Select a priced sample below or choose another listing.`
+                  : 'Select an optional sample property above or choose an active listing from Explore Rentals.'}
+              </p>
+              {!validPropertyRent && (
+                <div className="flex flex-wrap gap-1.5">
+                  {SAMPLE_PROPERTIES.map((samp) => (
+                    <button
+                      key={samp.propertyId}
+                      type="button"
+                      onClick={() => handleSelectSample(samp)}
+                      className="text-[10px] font-mono px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                    >
+                      {samp.locality} ({formatInr(samp.monthlyRent)}/mo)
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          );
-        }
 
-        if (!diagnosis && !isLoadingDiagnosis && !isLoadingStress && activeTab !== 'qna') {
-          return (
-            <div className="rounded-2xl bg-gradient-to-r from-purple-950/50 to-slate-900 border border-purple-500/40 p-8 text-center flex flex-col items-center justify-center space-y-4 shadow-xl">
-              <div className="w-12 h-12 rounded-xl bg-purple-900/40 border border-purple-600/40 flex items-center justify-center">
-                <Sparkles className="w-6 h-6 text-purple-300" />
+            <div className={`p-4 rounded-xl border ${validUserIncome ? 'bg-emerald-950/20 border-emerald-500/30' : 'bg-slate-900/80 border-slate-800'}`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-mono font-bold uppercase text-slate-300 flex items-center gap-1.5">
+                  <Wallet className="w-4 h-4 text-rf-teal" /> 2. Tenant Net Income
+                </span>
+                {validUserIncome ? (
+                  <span className="text-[10px] text-emerald-300 font-mono">Configured</span>
+                ) : (
+                  <span className="text-[10px] text-amber-400 font-mono">Required</span>
+                )}
               </div>
-              <div className="max-w-md">
-                <h3 className="text-base font-bold font-mono text-white">Ready to Run Financial Analysis</h3>
-                <p className="text-xs text-slate-300 mt-1 font-sans">
-                  Evaluating <strong className="text-cyan-300">{property?.propertyTitle}</strong> against a monthly net income of{' '}
-                  <strong className="text-rf-teal">{formatInr(userProfile.monthlyIncome)}/mo</strong>.
-                </p>
-              </div>
+              <p className="text-[11px] text-slate-400 leading-snug mb-3 font-sans">
+                {validUserIncome
+                  ? `${formatInr(userProfile.monthlyIncome)}/mo take-home pay`
+                  : 'Your post-tax monthly earnings (> ₹0) are required to compute sustainable rent ratios and downside reserves.'}
+              </p>
               <button
                 type="button"
-                onClick={() => loadAllAdvisoryData(property, userProfile)}
-                className="px-6 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-slate-950 font-bold font-mono text-xs flex items-center gap-2 transition shadow-lg shadow-purple-500/20"
+                onClick={() => setShowProfileDrawer(true)}
+                className="text-[10px] font-mono px-3 py-1.5 rounded-lg bg-rf-teal/20 text-rf-teal border border-rf-teal/40 hover:bg-rf-teal/30 transition flex items-center gap-1"
               >
-                <Sparkles className="w-4 h-4" />
-                <span>Generate AI Diagnosis & Stress Simulation</span>
+                <Sliders className="w-3 h-3" />
+                <span>Configure Tenant Profile</span>
               </button>
             </div>
-          );
-        }
-
-        return (
-          <>
-            {/* Tab 1: AI Financial Diagnosis Panel */}
-            {activeTab === 'diagnosis' && (
-              <div>
-                {isLoadingDiagnosis && !diagnosis ? (
-                  <div className="p-16 text-center rounded-2xl bg-rf-bg-secondary/30 border border-slate-800 space-y-3">
-                    <div className="w-8 h-8 border-2 border-rf-teal border-t-transparent rounded-full animate-spin mx-auto" />
-                    <div className="text-sm font-mono text-slate-300">Synthesizing Grounded Financial Diagnosis...</div>
-                    <p className="text-xs text-slate-400 max-w-sm mx-auto font-sans">
-                      Running deterministic Java calculations and grounding the AI advisor in verified mathematical proof.
-                    </p>
-                  </div>
-                ) : diagnosis ? (
-                  <AiFinancialAdvisorPanel
-                    diagnosis={diagnosis}
-                    onRefreshDiagnosis={handleRefineDiagnosis}
-                    isLoading={isLoadingDiagnosis}
-                  />
-                ) : null}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Tab 1: AI Financial Diagnosis Panel (kept mounted to preserve focus draft & drawer state) */}
+          <div className={activeTab === 'diagnosis' ? 'block' : 'hidden'} hidden={activeTab !== 'diagnosis'}>
+            {isLoadingDiagnosis && !diagnosis ? (
+              <div className="p-16 text-center rounded-2xl bg-rf-bg-secondary/30 border border-slate-800 space-y-3">
+                <div className="w-8 h-8 border-2 border-rf-teal border-t-transparent rounded-full animate-spin mx-auto" />
+                <div className="text-sm font-mono text-slate-300">Synthesizing Grounded Financial Diagnosis...</div>
+                <p className="text-xs text-slate-400 max-w-sm mx-auto font-sans">
+                  Running deterministic Java calculations and grounding the AI advisor in verified mathematical proof.
+                </p>
               </div>
-            )}
-
-            {/* Tab 2: Housing Stress Testing Dashboard */}
-            {activeTab === 'stress' && (
-              <div>
-                {isLoadingStress && !stressTest ? (
-                  <div className="p-16 text-center rounded-2xl bg-rf-bg-secondary/30 border border-slate-800 space-y-3">
-                    <div className="w-8 h-8 border-2 border-rose-500 border-t-transparent rounded-full animate-spin mx-auto" />
-                    <div className="text-sm font-mono text-slate-300">Simulating Multi-Vector Financial Shocks...</div>
-                    <p className="text-xs text-slate-400 max-w-sm mx-auto font-sans">
-                      Executing -15% income shock, +10% rent escalation, +20% utility inflation, and compound crisis models.
-                    </p>
-                  </div>
-                ) : stressTest ? (
-                  <HousingStressTestDashboard
-                    data={stressTest}
-                    onRerunStressTest={handleRerunCustomStress}
-                    isLoading={isLoadingStress}
-                  />
-                ) : null}
-              </div>
-            )}
-
-            {/* Tab 3: Interactive Q&A */}
-            {activeTab === 'qna' && (
-              <AiAdvisorQna
-                property={property}
-                userProfile={userProfile}
+            ) : diagnosis ? (
+              <AiFinancialAdvisorPanel
+                diagnosis={diagnosis}
+                onRefreshDiagnosis={handleRefineDiagnosis}
+                isLoading={isLoadingDiagnosis}
               />
-            )}
-          </>
-        );
-      })()}
+            ) : !diagnosisError ? (
+              <div className="rounded-2xl bg-gradient-to-r from-purple-950/50 to-slate-900 border border-purple-500/40 p-8 text-center flex flex-col items-center justify-center space-y-4 shadow-xl">
+                <div className="w-12 h-12 rounded-xl bg-purple-900/40 border border-purple-600/40 flex items-center justify-center">
+                  <Sparkles className="w-6 h-6 text-purple-300" />
+                </div>
+                <div className="max-w-md">
+                  <h3 className="text-base font-bold font-mono text-white">Ready to Run Financial Analysis</h3>
+                  <p className="text-xs text-slate-300 mt-1 font-sans">
+                    Evaluating <strong className="text-cyan-300">{property?.propertyTitle}</strong> against a monthly net income of{' '}
+                    <strong className="text-rf-teal">{formatInr(userProfile.monthlyIncome)}/mo</strong>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadAllAdvisoryData(property, userProfile)}
+                  className="px-6 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-slate-950 font-bold font-mono text-xs flex items-center gap-2 transition shadow-lg shadow-purple-500/20"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Generate AI Diagnosis & Stress Simulation</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Tab 2: Housing Stress Testing Dashboard (kept mounted + lifted custom shock state) */}
+          <div className={activeTab === 'stress' ? 'block' : 'hidden'} hidden={activeTab !== 'stress'}>
+            {isLoadingStress && !stressTest ? (
+              <div className="p-16 text-center rounded-2xl bg-rf-bg-secondary/30 border border-slate-800 space-y-3">
+                <div className="w-8 h-8 border-2 border-rose-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                <div className="text-sm font-mono text-slate-300">Simulating Multi-Vector Financial Shocks...</div>
+                <p className="text-xs text-slate-400 max-w-sm mx-auto font-sans">
+                  Executing -15% income shock, +10% rent escalation, +20% utility inflation, and compound crisis models.
+                </p>
+              </div>
+            ) : stressTest ? (
+              <HousingStressTestDashboard
+                data={stressTest}
+                onRerunStressTest={(params) => handleRerunCustomStress(params)}
+                isLoading={isLoadingStress}
+                selectedScenarioId={selectedStressScenarioId}
+                onSelectScenarioId={setSelectedStressScenarioId}
+                showCustomControls={showCustomStressControls}
+                onToggleCustomControls={() => setShowCustomStressControls((prev) => !prev)}
+                customParams={customStressParams}
+                onCustomParamsChange={setCustomStressParams}
+              />
+            ) : !stressError ? (
+              <div className="rounded-2xl bg-rf-bg-secondary/50 border border-slate-800 p-8 text-center flex flex-col items-center justify-center space-y-4">
+                <div className="w-12 h-12 rounded-xl bg-rose-950/40 border border-rose-700/40 flex items-center justify-center">
+                  <Activity className="w-6 h-6 text-rose-400" />
+                </div>
+                <div className="max-w-md">
+                  <h3 className="text-base font-bold font-mono text-white">Ready to Simulate Stress Shocks</h3>
+                  <p className="text-xs text-slate-300 mt-1 font-sans">
+                    Run deterministic 4-vector financial stress scenarios for <strong className="text-cyan-300">{property?.propertyTitle}</strong>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    diagnosis
+                      ? handleRerunCustomStress(lastSubmittedStressParamsRef.current ?? undefined)
+                      : loadAllAdvisoryData(property, userProfile)
+                  }
+                  className="px-6 py-2.5 rounded-xl bg-rf-teal hover:bg-rf-teal-bright text-slate-950 font-bold font-mono text-xs flex items-center gap-2 transition"
+                >
+                  <Activity className="w-4 h-4" />
+                  <span>{diagnosis ? 'Run Stress Simulation' : 'Generate AI Diagnosis & Stress Simulation'}</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Tab 3: Interactive Q&A (kept mounted while ready to preserve Q&A history and drafts across tab switches) */}
+          <div className={activeTab === 'qna' ? 'block' : 'hidden'} hidden={activeTab !== 'qna'}>
+            <AiAdvisorQna
+              property={property}
+              userProfile={userProfile}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 };

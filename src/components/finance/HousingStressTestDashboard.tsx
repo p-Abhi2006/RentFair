@@ -5,6 +5,10 @@ import {
 } from '../../types/finance';
 import { formatInr } from '../../utils/formatters';
 import {
+  CustomStressParams,
+  DEFAULT_CUSTOM_STRESS_PARAMS,
+} from '../../utils/advisorState';
+import {
   AlertTriangle,
   ShieldAlert,
   ShieldCheck,
@@ -20,24 +24,51 @@ import {
 
 interface HousingStressTestDashboardProps {
   data: HousingStressTestResponse;
-  onRerunStressTest?: (customParams: {
-    incomeReduction: number;
-    rentEscalation: number;
-    expenseInflation: number;
-  }) => void;
+  onRerunStressTest?: (customParams: CustomStressParams) => void;
   isLoading?: boolean;
+  selectedScenarioId?: string;
+  onSelectScenarioId?: (scenarioId: string) => void;
+  showCustomControls?: boolean;
+  onToggleCustomControls?: () => void;
+  customParams?: CustomStressParams;
+  onCustomParamsChange?: (params: CustomStressParams) => void;
 }
 
 export const HousingStressTestDashboard: React.FC<HousingStressTestDashboardProps> = ({
   data,
   onRerunStressTest,
   isLoading = false,
+  selectedScenarioId: controlledScenarioId,
+  onSelectScenarioId,
+  showCustomControls: controlledShowCustomControls,
+  onToggleCustomControls,
+  customParams: controlledCustomParams,
+  onCustomParamsChange,
 }) => {
-  const [selectedScenarioId, setSelectedScenarioId] = useState<string>('COMPOUND_CRISIS');
-  const [showCustomControls, setShowCustomControls] = useState<boolean>(false);
-  const [customIncomeReduction, setCustomIncomeReduction] = useState<number>(15);
-  const [customRentEscalation, setCustomRentEscalation] = useState<number>(10);
-  const [customExpenseInflation, setCustomExpenseInflation] = useState<number>(20);
+  const [localScenarioId, setLocalScenarioId] = useState<string>('COMPOUND_CRISIS');
+  const [localShowCustomControls, setLocalShowCustomControls] = useState<boolean>(false);
+  const [localCustomParams, setLocalCustomParams] = useState<CustomStressParams>({
+    ...DEFAULT_CUSTOM_STRESS_PARAMS,
+  });
+
+  const selectedScenarioId = controlledScenarioId ?? localScenarioId;
+  const setSelectedScenarioId = onSelectScenarioId ?? setLocalScenarioId;
+  const showCustomControls = controlledShowCustomControls ?? localShowCustomControls;
+  const toggleCustomControls =
+    onToggleCustomControls ?? (() => setLocalShowCustomControls((prev) => !prev));
+  const activeCustomParams = controlledCustomParams ?? localCustomParams;
+  const customIncomeReduction = activeCustomParams.incomeReduction;
+  const customRentEscalation = activeCustomParams.rentEscalation;
+  const customExpenseInflation = activeCustomParams.expenseInflation;
+
+  const updateCustomParam = (field: keyof CustomStressParams, value: number) => {
+    const next = { ...activeCustomParams, [field]: value };
+    if (onCustomParamsChange) {
+      onCustomParamsChange(next);
+    } else {
+      setLocalCustomParams(next);
+    }
+  };
 
   const baseline = data.baselinePosition;
   const scenarios: StressScenarioResult[] = [
@@ -126,7 +157,8 @@ export const HousingStressTestDashboard: React.FC<HousingStressTestDashboardProp
 
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setShowCustomControls(!showCustomControls)}
+              type="button"
+              onClick={toggleCustomControls}
               className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono font-medium rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-200 border border-slate-700 transition-all hover:border-slate-600"
             >
               <Sliders className="w-3.5 h-3.5 text-rf-teal" />
@@ -179,7 +211,7 @@ export const HousingStressTestDashboard: React.FC<HousingStressTestDashboardProp
                 max="50"
                 step="5"
                 value={customIncomeReduction}
-                onChange={(e) => setCustomIncomeReduction(Number(e.target.value))}
+                onChange={(e) => updateCustomParam('incomeReduction', Number(e.target.value))}
                 className="w-full accent-rose-500 bg-slate-800 rounded-lg cursor-pointer h-2"
               />
               <span className="text-[10px] text-slate-400">Simulates job transition or bonus cut</span>
@@ -196,7 +228,7 @@ export const HousingStressTestDashboard: React.FC<HousingStressTestDashboardProp
                 max="30"
                 step="2"
                 value={customRentEscalation}
-                onChange={(e) => setCustomRentEscalation(Number(e.target.value))}
+                onChange={(e) => updateCustomParam('rentEscalation', Number(e.target.value))}
                 className="w-full accent-amber-500 bg-slate-800 rounded-lg cursor-pointer h-2"
               />
               <span className="text-[10px] text-slate-400">Simulates lease renewal spike</span>
@@ -213,7 +245,7 @@ export const HousingStressTestDashboard: React.FC<HousingStressTestDashboardProp
                 max="50"
                 step="5"
                 value={customExpenseInflation}
-                onChange={(e) => setCustomExpenseInflation(Number(e.target.value))}
+                onChange={(e) => updateCustomParam('expenseInflation', Number(e.target.value))}
                 className="w-full accent-purple-500 bg-slate-800 rounded-lg cursor-pointer h-2"
               />
               <span className="text-[10px] text-slate-400">Simulates fuel & power tariff surge</span>

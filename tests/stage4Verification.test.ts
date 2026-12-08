@@ -137,8 +137,8 @@ test('Stage 4 — AI Advisor Page Fixes Verification Suite', async (t) => {
     // Verify submission is blocked and alerted when prerequisites are not met
     assert.match(
       advisorQnaContent,
-      /const isPrerequisitesMet = Boolean\(\s*property && property\.monthlyRent > 0 && userProfile\.monthlyIncome && userProfile\.monthlyIncome > 0\s*\);/,
-      'AiAdvisorQna must verify both property and income prerequisites before allowing questions'
+      /const isPrerequisitesMet = isAdvisoryReady\(property,\s*userProfile\);/,
+      'AiAdvisorQna must verify both property rent and income prerequisites via isAdvisoryReady before allowing questions'
     );
   });
 
@@ -203,7 +203,7 @@ test('Stage 4 — AI Advisor Page Fixes Verification Suite', async (t) => {
     // 7. Verify AiAdvisorQna context-change invalidation and race protection
     assert.match(
       advisorQnaContent,
-      /const contextFingerprint = `\$\{property\?\.propertyId/,
+      /const contextFingerprint = buildAdvisorContextFingerprint\(property,\s*userProfile\);/,
       'AiAdvisorQna must generate a contextFingerprint tracking property and userProfile'
     );
     assert.match(

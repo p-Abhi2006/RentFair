@@ -5,6 +5,12 @@ import {
   UserFinancialContext,
 } from '../../types/finance';
 import { financeService } from '../../services/financeService';
+import {
+  buildAdvisorContextFingerprint,
+  hasValidPropertyRent,
+  isAdvisoryReady,
+  validateAdvisoryInputs,
+} from '../../utils/advisorState';
 import { FinancialProvenanceBadge } from './FinancialProvenanceBadge';
 import { AdvisorFormattedText } from './AdvisorFormattedText';
 import {
@@ -45,8 +51,8 @@ export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
-  // Invalidate Q&A history whenever the active property or tenant profile changes
-  const contextFingerprint = `${property?.propertyId ?? 'null'}_${property?.monthlyRent ?? 0}_${userProfile.monthlyIncome}_${userProfile.nonHousingLivingExpenses ?? 'u'}_${userProfile.monthlySavingsTarget ?? 'u'}_${userProfile.currentSavings ?? 'u'}`;
+  // Invalidate Q&A history whenever the active property or tenant profile materially changes
+  const contextFingerprint = buildAdvisorContextFingerprint(property, userProfile);
   const activeRequestIdRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastContextRef = useRef<string>(contextFingerprint);
@@ -68,23 +74,18 @@ export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
     };
   }, []);
 
-  const isPrerequisitesMet = Boolean(
-    property && property.monthlyRent > 0 && userProfile.monthlyIncome && userProfile.monthlyIncome > 0
-  );
+  const isPrerequisitesMet = isAdvisoryReady(property, userProfile);
 
   const handleSubmitQuestion = async (textToSubmit?: string) => {
     const promptText = (textToSubmit || question).trim();
     if (!promptText || isSubmitting) return;
 
-    if (!property || !property.monthlyRent || property.monthlyRent <= 0) {
-      setGlobalError('Please select or configure a rental property before asking financial questions.');
+    const validation = validateAdvisoryInputs(property, userProfile);
+    if (!validation.valid) {
+      setGlobalError(validation.message);
       return;
     }
-
-    if (!userProfile.monthlyIncome || userProfile.monthlyIncome <= 0) {
-      setGlobalError('Please specify your net monthly take-home income before consulting the advisor.');
-      return;
-    }
+    const activeProperty = property as PropertyFinancialProfile;
 
     if (promptText.length > 500) {
       setGlobalError('Question exceeds the 500-character maximum.');
@@ -113,7 +114,7 @@ export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
     try {
       const res = await financeService.askAdvisor(
         {
-          property,
+          property: activeProperty,
           userProfile,
           question: promptText,
         },
@@ -174,6 +175,8 @@ export const AiAdvisorQna: React.FC<AiAdvisorQnaProps> = ({
             <span>
               {!property
                 ? 'Please select or configure a rental property above to enable lease-grounded Q&A.'
+                : !hasValidPropertyRent(property)
+                ? 'Selected property must have a finite monthly rent greater than ₹0 above to enable lease-grounded Q&A.'
                 : 'Please configure your net monthly income in the Tenant Budget Profile above to consult the AI advisor.'}
             </span>
           </div>
