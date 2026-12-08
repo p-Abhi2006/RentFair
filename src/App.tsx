@@ -81,6 +81,8 @@ export const App: React.FC = () => {
   const [baseline, setBaseline] = useState<MarketBaseline>(createEmptyBaseline('', null));
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [baselineError, setBaselineError] = useState<string | null>(null);
+  const [isRetryingBaseline, setIsRetryingBaseline] = useState<boolean>(false);
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
 
   // Search sequence and abort tracking to prevent race conditions
@@ -247,14 +249,14 @@ export const App: React.FC = () => {
 
     const currentSeq = ++searchSeqRef.current;
 
-    // 2. Clear stale baseline
     const targetBhk = params.bhk && params.bhk !== 'all' && !isNaN(Number(params.bhk))
       ? Number(params.bhk)
       : null;
 
-    setBaseline(createEmptyBaseline(targetLocation, targetBhk));
     setIsLoading(true);
     setError(null);
+    setBaselineError(null);
+    setIsRetryingBaseline(false);
 
     try {
       // Execute live search via Spring Boot backend
@@ -269,15 +271,24 @@ export const App: React.FC = () => {
       // Discard if aborted or a newer search was initiated
       if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return false;
 
-      // Fetch freshly computed baseline for the same locality & BHK
-      const fetchedBaseline = await rentalService.getMarketBaseline(
-        targetLocation,
-        targetBhk,
-        { signal: abortController.signal }
-      );
-
-      // Discard if aborted or a newer search was initiated
-      if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return false;
+      // Fetch freshly computed baseline for the same locality & BHK (handle partial failure safely)
+      let fetchedBaseline: MarketBaseline;
+      try {
+        fetchedBaseline = await rentalService.getMarketBaseline(
+          targetLocation,
+          targetBhk,
+          { signal: abortController.signal }
+        );
+        if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return false;
+      } catch (baselineErr: any) {
+        if (isAbortError(baselineErr) || abortController.signal.aborted || currentSeq !== searchSeqRef.current) {
+          return false;
+        }
+        fetchedBaseline = createEmptyBaseline(targetLocation, targetBhk);
+        setBaselineError(
+          baselineErr?.message || 'Market baseline statistics are temporarily unavailable for this search.'
+        );
+      }
 
       // Atomically commit matching listings and baseline
       setListings(fetchedListings);
@@ -298,12 +309,49 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleRetryBaseline = async () => {
+    const targetLocation = (searchParams.location || baseline.locality).trim();
+    if (!targetLocation) return;
+
+    const targetBhk = searchParams.bhk && searchParams.bhk !== 'all' && !isNaN(Number(searchParams.bhk))
+      ? Number(searchParams.bhk)
+      : null;
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+    const currentSeq = ++searchSeqRef.current;
+
+    setIsRetryingBaseline(true);
+    setBaselineError(null);
+
+    try {
+      const fetchedBaseline = await rentalService.getMarketBaseline(
+        targetLocation,
+        targetBhk,
+        { signal: abortController.signal }
+      );
+      if (abortController.signal.aborted || currentSeq !== searchSeqRef.current) return;
+      setBaseline(fetchedBaseline);
+    } catch (err: any) {
+      if (isAbortError(err) || currentSeq !== searchSeqRef.current) return;
+      setBaselineError(err?.message || 'Market baseline statistics are temporarily unavailable.');
+    } finally {
+      if (currentSeq === searchSeqRef.current) {
+        setIsRetryingBaseline(false);
+      }
+    }
+  };
+
   // Note: No automatic forced search on mount! Users land cleanly on the homepage.
 
   // Handlers
   const handleSearch = (newParams: SearchFilterParams) => {
     setIsDemoMode(false);
     setError(null);
+    setBaselineError(null);
     setSearchParams(newParams);
     void loadData(newParams);
   };
@@ -361,6 +409,8 @@ export const App: React.FC = () => {
       sortBy: 'fairness',
     });
     setError(null);
+    setBaselineError(null);
+    setIsRetryingBaseline(false);
     setIsLoading(false);
     showToast('Loaded Verified Bangalore Prototype Dataset (Demo Mode)', 'info');
   };
@@ -379,6 +429,8 @@ export const App: React.FC = () => {
     setBaseline(createEmptyBaseline('', null));
     setSearchParams((prev) => ({ ...prev, location: '' }));
     setError(null);
+    setBaselineError(null);
+    setIsRetryingBaseline(false);
     setIsLoading(false);
     showToast('Switched to Live Search. Enter your locality above.', 'info');
   };
@@ -507,7 +559,10 @@ export const App: React.FC = () => {
             onSearch={handleSearch}
             isSearching={isLoading}
             searchError={error}
+            baselineError={baselineError}
             onRetrySearch={() => loadData(searchParams)}
+            onRetryBaseline={handleRetryBaseline}
+            isRetryingBaseline={isRetryingBaseline}
             onDismissError={handleDismissSearchError}
             currentParams={searchParams}
             onInspect={(listing) => setSelectedListing(listing)}

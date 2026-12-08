@@ -43,6 +43,7 @@ export const LoadingPipeline: React.FC<LoadingPipelineProps> = ({
   const [currentStep, setCurrentStep] = useState(0);
 
   useEffect(() => {
+    setCurrentStep(0);
     // Gently advance through steps to provide visual feedback while request is in flight
     const stepDuration = isSimulated ? 450 : 600;
     const maxStep = isSimulated ? PIPELINE_STEPS.length - 1 : PIPELINE_STEPS.length - 2;
@@ -63,7 +64,7 @@ export const LoadingPipeline: React.FC<LoadingPipelineProps> = ({
     }, stepDuration);
 
     return () => clearInterval(interval);
-  }, [isSimulated, onComplete]);
+  }, [isSimulated, onComplete, location]);
 
   return (
     <div

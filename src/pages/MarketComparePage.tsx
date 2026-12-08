@@ -25,6 +25,11 @@ import { FeedbackWidget } from '../components/common/FeedbackWidget';
 import { MOCK_MARKET_COMPARISON } from '../data/mockRentalData';
 import { createRequestGuard, isAbortError } from '../utils/requestLifecycle';
 import { isValidRent } from '../utils/formatters';
+import {
+  MAX_COMPARE_LOCATIONS,
+  validateComparisonLocation,
+  validateMarketCompareSubmission,
+} from '../utils/marketCompareValidation';
 
 const POPULAR_LOCALITIES = [
   'Whitefield',
@@ -60,6 +65,7 @@ export const MarketComparePage: React.FC = () => {
   // Comparison API state
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorType, setErrorType] = useState<'validation' | 'request' | null>(null);
   const [comparisonData, setComparisonData] = useState<LocationComparisonResponse | null>(null);
   const [isSampleComparison, setIsSampleComparison] = useState<boolean>(false);
   const isRequestInFlightRef = useRef<boolean>(false);
@@ -76,6 +82,25 @@ export const MarketComparePage: React.FC = () => {
       clearTimeout(duplicateNoticeTimeoutRef.current);
       duplicateNoticeTimeoutRef.current = null;
     }
+  };
+
+  const showNotice = (message: string) => {
+    clearDuplicateNoticeTimeout();
+    setDuplicateNotice(message);
+    duplicateNoticeTimeoutRef.current = setTimeout(() => {
+      duplicateNoticeTimeoutRef.current = null;
+      setDuplicateNotice(null);
+    }, 3500);
+  };
+
+  const invalidateComparisonForInputChange = () => {
+    comparisonGuardRef.current.cancel();
+    isRequestInFlightRef.current = false;
+    setIsLoading(false);
+    setComparisonData(null);
+    setIsSampleComparison(false);
+    setError(null);
+    setErrorType(null);
   };
 
   useEffect(() => {
@@ -107,35 +132,39 @@ export const MarketComparePage: React.FC = () => {
   );
 
   const handleAddLocation = (loc: string) => {
-    const trimmed = loc.trim();
-    if (!trimmed) return;
+    const locCheck = validateComparisonLocation(loc);
+    if (!locCheck.valid) {
+      if (loc.trim()) {
+        showNotice(locCheck.message);
+      }
+      return;
+    }
+    const trimmed = locCheck.normalized;
 
     // Duplicate check case-insensitively without altering the entered locality
     const duplicate = selectedLocations.find(
       (existing) => existing.toLowerCase() === trimmed.toLowerCase()
     );
     if (duplicate) {
-      clearDuplicateNoticeTimeout();
-      setDuplicateNotice(`"${duplicate}" is already selected for comparison.`);
-      duplicateNoticeTimeoutRef.current = setTimeout(() => {
-        duplicateNoticeTimeoutRef.current = null;
-        setDuplicateNotice(null);
-      }, 3500);
+      showNotice(`"${duplicate}" is already selected for comparison.`);
       return;
     }
 
-    if (selectedLocations.length >= 5) {
+    if (selectedLocations.length >= MAX_COMPARE_LOCATIONS) {
+      showNotice(`Maximum ${MAX_COMPARE_LOCATIONS} locations can be compared at once. Remove one to add another.`);
       return;
     }
 
     clearDuplicateNoticeTimeout();
     setDuplicateNotice(null);
+    invalidateComparisonForInputChange();
     setSelectedLocations((prev) => [...prev, trimmed]);
     setLocationInput('');
     setShowSuggestions(false);
   };
 
   const handleRemoveLocation = (loc: string) => {
+    invalidateComparisonForInputChange();
     setSelectedLocations((prev) => prev.filter((item) => item.toLowerCase() !== loc.toLowerCase()));
     clearDuplicateNoticeTimeout();
     setDuplicateNotice(null);
@@ -145,12 +174,17 @@ export const MarketComparePage: React.FC = () => {
     if (isRequestInFlightRef.current) {
       return;
     }
-    if (selectedLocations.length < 2) {
-      setError('Please select at least 2 locations (maximum 5) to compare rental markets.');
-      return;
-    }
-    if (selectedLocations.length > 5) {
-      setError('Please select a maximum of 5 locations for comparison.');
+    const validation = validateMarketCompareSubmission({
+      selectedLocations,
+      bhk,
+      propertyType,
+      furnishing,
+      minArea,
+      maxArea,
+    });
+    if (!validation.valid) {
+      setErrorType('validation');
+      setError(validation.message);
       return;
     }
 
@@ -158,15 +192,9 @@ export const MarketComparePage: React.FC = () => {
     isRequestInFlightRef.current = true;
     setIsLoading(true);
     setError(null);
+    setErrorType(null);
 
-    const request: LocationComparisonRequest = {
-      locations: selectedLocations,
-      bhk: bhk === 'all' ? null : parseInt(bhk, 10),
-      propertyType: propertyType !== 'all' ? propertyType : undefined,
-      furnishing: furnishing !== 'all' ? furnishing : undefined,
-      minArea: minArea ? parseInt(minArea, 10) : undefined,
-      maxArea: maxArea ? parseInt(maxArea, 10) : undefined,
-    };
+    const request: LocationComparisonRequest = validation.request;
 
     try {
       const response = await rentalService.compareMarkets(request, { signal });
@@ -179,6 +207,7 @@ export const MarketComparePage: React.FC = () => {
       if (isAbortError(err) || !comparisonGuardRef.current.isCurrent(seq)) {
         return;
       }
+      setErrorType('request');
       setError(err?.message || 'Failed to execute cross-locality market comparison.');
     } finally {
       if (comparisonGuardRef.current.isCurrent(seq)) {
@@ -193,10 +222,15 @@ export const MarketComparePage: React.FC = () => {
     isRequestInFlightRef.current = false;
     setIsLoading(false);
     setError(null);
+    setErrorType(null);
     setIsSampleComparison(true);
     setComparisonData(MOCK_MARKET_COMPARISON);
     setSelectedLocations(['Whitefield', 'Koramangala', 'HSR Layout', 'Indiranagar']);
     setBhk(String(MOCK_MARKET_COMPARISON.bhk));
+    setPropertyType('all');
+    setFurnishing('all');
+    setMinArea('');
+    setMaxArea('');
   };
 
   // Format timestamp helper
@@ -394,7 +428,10 @@ export const MarketComparePage: React.FC = () => {
             <div className="relative">
               <select
                 value={bhk}
-                onChange={(e) => setBhk(e.target.value)}
+                onChange={(e) => {
+                  invalidateComparisonForInputChange();
+                  setBhk(e.target.value);
+                }}
                 className="w-full bg-slate-950 border border-slate-700/80 rounded-lg pl-3 pr-8 py-2 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/50 focus:border-teal-400 appearance-none cursor-pointer shadow-inner"
               >
                 <option value="all" className="bg-slate-900 text-slate-100">All BHKs</option>
@@ -415,7 +452,10 @@ export const MarketComparePage: React.FC = () => {
             <div className="relative">
               <select
                 value={propertyType}
-                onChange={(e) => setPropertyType(e.target.value)}
+                onChange={(e) => {
+                  invalidateComparisonForInputChange();
+                  setPropertyType(e.target.value);
+                }}
                 className="w-full bg-slate-950 border border-slate-700/80 rounded-lg pl-3 pr-8 py-2 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/50 focus:border-teal-400 appearance-none cursor-pointer shadow-inner"
               >
                 <option value="all" className="bg-slate-900 text-slate-100">All Types</option>
@@ -438,7 +478,10 @@ export const MarketComparePage: React.FC = () => {
             <div className="relative">
               <select
                 value={furnishing}
-                onChange={(e) => setFurnishing(e.target.value)}
+                onChange={(e) => {
+                  invalidateComparisonForInputChange();
+                  setFurnishing(e.target.value);
+                }}
                 className="w-full bg-slate-950 border border-slate-700/80 rounded-lg pl-3 pr-8 py-2 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/50 focus:border-teal-400 appearance-none cursor-pointer shadow-inner"
               >
                 <option value="all" className="bg-slate-900 text-slate-100">All Furnishing</option>
@@ -458,17 +501,29 @@ export const MarketComparePage: React.FC = () => {
             <div className="flex items-center gap-1.5">
               <input
                 type="number"
+                min="0"
+                step="1"
                 placeholder="Min"
+                aria-label="Minimum carpet area in square feet"
                 value={minArea}
-                onChange={(e) => setMinArea(e.target.value)}
+                onChange={(e) => {
+                  invalidateComparisonForInputChange();
+                  setMinArea(e.target.value);
+                }}
                 className="w-1/2 bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500/50 focus:border-teal-400 font-mono shadow-inner"
               />
               <span className="text-slate-500 text-xs">-</span>
               <input
                 type="number"
+                min="0"
+                step="1"
                 placeholder="Max"
+                aria-label="Maximum carpet area in square feet"
                 value={maxArea}
-                onChange={(e) => setMaxArea(e.target.value)}
+                onChange={(e) => {
+                  invalidateComparisonForInputChange();
+                  setMaxArea(e.target.value);
+                }}
                 className="w-1/2 bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500/50 focus:border-teal-400 font-mono shadow-inner"
               />
             </div>
@@ -559,21 +614,40 @@ export const MarketComparePage: React.FC = () => {
 
       {/* Error state */}
       {error && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-4 text-xs text-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-panel">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-4 text-xs text-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-panel"
+        >
           <div className="flex items-start gap-3">
             <AlertCircle className="w-4 h-4 mt-0.5 text-rose-400 flex-shrink-0" />
             <div className="space-y-1">
-              <p className="font-semibold text-rose-200">Unable to complete live market comparison</p>
+              <p className="font-semibold text-rose-200">
+                {errorType === 'validation'
+                  ? 'Invalid comparison parameters'
+                  : 'Unable to complete live market comparison'}
+              </p>
               <p className="text-slate-300">{error}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleLoadDemoComparison}
-            className="self-start sm:self-auto px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs tracking-wide transition-all shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 shrink-0"
-          >
-            Load Sample Comparison
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+            {errorType !== 'validation' && (
+              <button
+                type="button"
+                onClick={runComparison}
+                disabled={isLoading || selectedLocations.length < 2 || selectedLocations.length > 5}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold text-xs tracking-wide transition-all shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              >
+                Retry Comparison
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleLoadDemoComparison}
+              className="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs tracking-wide transition-all shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+            >
+              Load Sample Comparison
+            </button>
+          </div>
         </div>
       )}
 
@@ -594,7 +668,7 @@ export const MarketComparePage: React.FC = () => {
             <div>
               <span>Configuration: </span>
               <strong className="text-teal-300">
-                {bhk === 'all' ? 'All BHKs' : `${bhk} BHK`}
+                {comparisonData.bhk == null ? 'All BHKs' : `${comparisonData.bhk} BHK`}
               </strong>
             </div>
           </div>

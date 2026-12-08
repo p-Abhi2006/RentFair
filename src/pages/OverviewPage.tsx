@@ -12,6 +12,10 @@ import { ErrorState } from '../components/common/ErrorState';
 import { RentalListing, MarketBaseline, SearchFilterParams } from '../types/rental';
 import { formatCurrency, formatPricePerSqft, isValidRent } from '../utils/formatters';
 import {
+  resolveLoadingLocality,
+  resolveOverviewViewState,
+} from '../utils/overviewState';
+import {
   Layers,
   IndianRupee,
   Scale,
@@ -31,7 +35,10 @@ interface OverviewPageProps {
   onSearch: (params: SearchFilterParams) => void;
   isSearching: boolean;
   searchError?: string | null;
+  baselineError?: string | null;
   onRetrySearch?: () => void;
+  onRetryBaseline?: () => void;
+  isRetryingBaseline?: boolean;
   onDismissError?: () => void;
   currentParams?: SearchFilterParams;
   onInspect: (listing: RentalListing) => void;
@@ -65,7 +72,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onSearch,
   isSearching,
   searchError = null,
+  baselineError = null,
   onRetrySearch,
+  onRetryBaseline,
+  isRetryingBaseline = false,
   onDismissError,
   currentParams,
   onInspect,
@@ -103,6 +113,17 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   };
 
   const comparedIds = compareListings.map((c) => c.id);
+  const activeSearchLocation = resolveLoadingLocality(
+    currentParams?.location,
+    baseline.locality
+  );
+  const overviewViewState = resolveOverviewViewState({
+    isSearching,
+    searchError,
+    isDemoMode,
+    listingsCount: listings.length,
+    baselineLocality: baseline.locality,
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
@@ -146,16 +167,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         />
       </div>
 
-      {/* Loading Pipeline State when live query is in-flight */}
-      {isSearching && (
-        <LoadingPipeline
-          location={baseline.locality || 'Target Locality'}
-          isSimulated={false}
-        />
-      )}
-
-      {/* Recoverable Search Error Panel keeping Hero & SearchPanel editable */}
-      {!isSearching && searchError && !isDemoMode ? (
+      {/* Main Overview Content: Mutually Exclusive Loading / Error / Welcome / Results */}
+      {overviewViewState === 'loading' ? (
+        <section className="mb-14" aria-label="Search loading progress">
+          <LoadingPipeline
+            key={activeSearchLocation}
+            location={activeSearchLocation}
+            isSimulated={false}
+          />
+        </section>
+      ) : !isSearching && searchError && !isDemoMode ? (
         <section className="mb-14" aria-label="Search error recovery">
           <ErrorState
             message={searchError}
@@ -164,7 +185,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             onUseDemoData={onUseDemoData}
           />
         </section>
-      ) : !isSearching && !isDemoMode && listings.length === 0 && !baseline.locality ? (
+      ) : overviewViewState === 'welcome' ? (
         <section className="mb-14" aria-labelledby="welcome-discovery-heading">
           <div className="p-8 sm:p-10 rounded-2xl bg-rf-surface border border-rf-border shadow-panel text-center max-w-3xl mx-auto">
             <div className="w-12 h-12 rounded-2xl bg-teal-950/80 border border-teal-800/80 flex items-center justify-center mx-auto mb-4 text-teal-400">
@@ -205,6 +226,32 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <>
           {/* Data Transparency Banner */}
           <PipelineBanner isPrototype={baseline.isPrototypeBaseline} />
+
+          {/* Partial Success Notice: Listings loaded, Baseline API failed */}
+          {baselineError && !isDemoMode && (
+            <div
+              role="alert"
+              className="mb-6 rounded-xl border border-amber-700/60 bg-amber-950/35 px-4 py-3 text-xs text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <span className="font-semibold text-amber-100">Market baseline statistics unavailable: </span>
+                  <span>{baselineError}</span>
+                </div>
+              </div>
+              {onRetryBaseline && (
+                <button
+                  type="button"
+                  onClick={onRetryBaseline}
+                  disabled={isRetryingBaseline}
+                  className="self-start sm:self-auto px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-100 font-semibold text-xs transition disabled:opacity-50 shrink-0"
+                >
+                  {isRetryingBaseline ? 'Refreshing Baseline...' : 'Retry Baseline'}
+                </button>
+              )}
+            </div>
+          )}
 
       {/* Dashboard Statistical Baseline */}
       <section className="mb-12" aria-labelledby="baseline-heading">
