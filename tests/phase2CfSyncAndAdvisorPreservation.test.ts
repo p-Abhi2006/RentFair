@@ -13,6 +13,7 @@ import {
   createInitialAffordabilitySession,
   createInitialFinancialSession,
   createInitialMarketCompareSession,
+  invalidateAffordabilityResults,
   reconcileAdvisorSessionForContext,
 } from '../src/utils/financialSync.ts';
 import { buildAdvisorContextFingerprint } from '../src/utils/advisorState.ts';
@@ -367,6 +368,36 @@ describe('Phase 2C-F — Cross-Page Financial Sync & AI Advisor State Preservati
       );
       assert.match(qnaSource, /requestFingerprint !== latestContextRef\.current/);
       assert.match(qnaSource, /!item\.isLoading/);
+    });
+
+    it('clears singleError and comparisonError alongside stale affordability results and avoids nested setState in App.tsx', () => {
+      const dirtyAff = {
+        ...createInitialAffordabilitySession(),
+        activeMode: 'compare' as const,
+        singleProperty: sampleProperty,
+        comparisonProperties: [sampleProperty],
+        singleResult: { overallVerdict: 'RECOMMENDED' } as never,
+        singleError: 'Old single error',
+        comparisonResult: { bestChoicePropertyId: 'prop-wf-1' } as never,
+        comparisonError: 'Old comparison error',
+      };
+
+      const cleaned = invalidateAffordabilityResults(dirtyAff);
+      assert.equal(cleaned.singleResult, null);
+      assert.equal(cleaned.singleError, null);
+      assert.equal(cleaned.comparisonResult, null);
+      assert.equal(cleaned.comparisonError, null);
+      assert.equal(cleaned.activeMode, 'compare');
+      assert.equal(cleaned.singleProperty, sampleProperty);
+      assert.deepEqual(cleaned.comparisonProperties, [sampleProperty]);
+
+      const appSource = fs.readFileSync(
+        path.join(rootDir, 'src', 'App.tsx'),
+        'utf-8'
+      );
+      assert.match(appSource, /const handleBudgetFormChange = \(nextForm: HousingBudgetRequest\) => \{\s*const prev = financialSessionRef\.current;/);
+      assert.doesNotMatch(appSource, /setFinancialSession\(\(prev\) => \{[\s\S]*?setAdvisorSession/);
+      assert.match(appSource, /setAffordabilitySession\(invalidateAffordabilityResults\)/);
     });
   });
 });

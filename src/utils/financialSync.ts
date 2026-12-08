@@ -399,3 +399,19 @@ export function applyPipedListingToAffordabilitySession(
     singleError: null,
   };
 }
+
+/**
+ * Clears stale affordability evaluation results and error banners when shared
+ * financial inputs change, while preserving user-entered properties and mode.
+ */
+export function invalidateAffordabilityResults(
+  session: AffordabilitySessionState
+): AffordabilitySessionState {
+  return {
+    ...session,
+    singleResult: null,
+    singleError: null,
+    comparisonResult: null,
+    comparisonError: null,
+  };
+}

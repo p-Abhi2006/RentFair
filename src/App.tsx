@@ -26,6 +26,7 @@ import {
   createInitialAffordabilitySession,
   createInitialFinancialSession,
   createInitialMarketCompareSession,
+  invalidateAffordabilityResults,
   reconcileAdvisorSessionForContext,
   type AdvisorSessionState,
   type AffordabilitySessionState,
@@ -202,6 +203,9 @@ export const App: React.FC = () => {
   const [financialSession, setFinancialSession] = useState<FinancialSessionState>(
     createInitialFinancialSession
   );
+  const financialSessionRef = React.useRef<FinancialSessionState>(financialSession);
+  financialSessionRef.current = financialSession;
+
   const [advisorSession, setAdvisorSession] = useState<AdvisorSessionState>(
     createInitialAdvisorSession
   );
@@ -220,43 +224,42 @@ export const App: React.FC = () => {
     a.customHousingRatioPercentage !== b.customHousingRatioPercentage;
 
   const handleBudgetFormChange = (nextForm: HousingBudgetRequest) => {
-    setFinancialSession((prev) => {
-      const next = applyBudgetFormChange(prev, nextForm, null);
-      if (haveUserProfilesChanged(prev.userProfile, next.userProfile)) {
-        setAdvisorSession((adv) =>
-          reconcileAdvisorSessionForContext(adv, adv.property, next.userProfile)
-        );
-        setAffordabilitySession((aff) => ({
-          ...aff,
-          singleResult: null,
-          comparisonResult: null,
-        }));
-      }
-      return next;
-    });
+    const prev = financialSessionRef.current;
+    const next = applyBudgetFormChange(prev, nextForm, null);
+    financialSessionRef.current = next;
+    setFinancialSession(next);
+
+    if (haveUserProfilesChanged(prev.userProfile, next.userProfile)) {
+      setAdvisorSession((adv) =>
+        reconcileAdvisorSessionForContext(adv, adv.property, next.userProfile)
+      );
+      setAffordabilitySession(invalidateAffordabilityResults);
+    }
   };
 
   const handleBudgetResultChange = (nextResult: HousingBudgetResponse | null) => {
-    setFinancialSession((prev) => ({
-      ...prev,
+    const next: FinancialSessionState = {
+      ...financialSessionRef.current,
       budgetResult: nextResult,
-    }));
+    };
+    financialSessionRef.current = next;
+    setFinancialSession(next);
   };
 
   const handleSharedUserProfileChange = (
     nextUserProfile: UserFinancialContext,
     source: 'affordability' | 'advisor'
   ) => {
-    setFinancialSession((prev) => applyUserProfileChange(prev, nextUserProfile));
+    const prev = financialSessionRef.current;
+    const next = applyUserProfileChange(prev, nextUserProfile);
+    financialSessionRef.current = next;
+    setFinancialSession(next);
+
     setAdvisorSession((adv) =>
       reconcileAdvisorSessionForContext(adv, adv.property, nextUserProfile)
     );
-    if (source !== 'affordability') {
-      setAffordabilitySession((aff) => ({
-        ...aff,
-        singleResult: null,
-        comparisonResult: null,
-      }));
+    if (source !== 'affordability' && haveUserProfilesChanged(prev.userProfile, nextUserProfile)) {
+      setAffordabilitySession(invalidateAffordabilityResults);
     }
   };
 
