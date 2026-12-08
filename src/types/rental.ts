@@ -59,7 +59,7 @@ export interface RentalListing {
 export interface MarketBaseline {
   locality: string;
   city?: string | null;
-  bhk: number;
+  bhk: number | null;
   propertyType?: PropertyType;
   sampleSize: number;
   sourceListingCount?: number;
@@ -153,14 +153,14 @@ export interface MetricLeader {
 }
 
 export interface MarketComparisonSummary {
-  lowestMedianRent?: MetricLeader;
-  highestMedianRent?: MetricLeader;
-  rentSpread?: number;
-  rentSpreadDescription?: string;
-  lowestPricePerSqft?: MetricLeader;
-  highestPricePerSqft?: MetricLeader;
-  pricePerSqftSpread?: number;
-  pricePerSqftSpreadDescription?: string;
+  lowestMedianRent?: MetricLeader | null;
+  highestMedianRent?: MetricLeader | null;
+  rentSpread?: number | null;
+  rentSpreadDescription?: string | null;
+  lowestPricePerSqft?: MetricLeader | null;
+  highestPricePerSqft?: MetricLeader | null;
+  pricePerSqftSpread?: number | null;
+  pricePerSqftSpreadDescription?: string | null;
   observations: string[];
 }
 

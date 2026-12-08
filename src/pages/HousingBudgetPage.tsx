@@ -3,6 +3,10 @@ import { HousingBudgetRequest, HousingBudgetResponse } from '../types/finance';
 import { financeService, EMPTY_BUDGET_REQUEST } from '../services/financeService';
 import { formatInr } from '../utils/formatters';
 import { createRequestGuard, isAbortError } from '../utils/requestLifecycle';
+import {
+  isOptionalNonNegativeFinite,
+  isPositiveFinite,
+} from '../utils/affordabilityState';
 import { useUnmountCleanup } from '../hooks/useUnmountCleanup';
 import { NavTab } from '../components/layout/Navbar';
 import {
@@ -63,10 +67,43 @@ export const HousingBudgetPage: React.FC<HousingBudgetPageProps> = ({
 
   const handleCalculate = async (payloadToUse?: HousingBudgetRequest) => {
     const payload = payloadToUse || form;
-    if (!payload.monthlyIncome || payload.monthlyIncome <= 0) {
+    if (!isPositiveFinite(payload.monthlyIncome)) {
       requestGuardRef.current.cancel();
       setIsCalculating(false);
       setError('Please provide a valid monthly income greater than zero.');
+      return;
+    }
+
+    const optionalFields: Array<{ key: keyof HousingBudgetRequest; label: string }> = [
+      { key: 'foodExpenses', label: 'Food expenses' },
+      { key: 'transportationExpenses', label: 'Transportation expenses' },
+      { key: 'utilityExpenses', label: 'Utility expenses' },
+      { key: 'debtObligations', label: 'Debt obligations' },
+      { key: 'otherExpenses', label: 'Other expenses' },
+      { key: 'currentSavings', label: 'Current savings' },
+      { key: 'monthlySavingsTarget', label: 'Monthly savings goal' },
+    ];
+
+    for (const field of optionalFields) {
+      if (!isOptionalNonNegativeFinite(payload[field.key])) {
+        requestGuardRef.current.cancel();
+        setIsCalculating(false);
+        setError(`${field.label} must be a valid non-negative number.`);
+        return;
+      }
+    }
+
+    if (
+      payload.customHousingRatioPercentage !== undefined &&
+      payload.customHousingRatioPercentage !== null &&
+      (typeof payload.customHousingRatioPercentage !== 'number' ||
+        !Number.isFinite(payload.customHousingRatioPercentage) ||
+        payload.customHousingRatioPercentage < 10 ||
+        payload.customHousingRatioPercentage > 60)
+    ) {
+      requestGuardRef.current.cancel();
+      setIsCalculating(false);
+      setError('Custom housing ratio percentage must be between 10% and 60%.');
       return;
     }
 

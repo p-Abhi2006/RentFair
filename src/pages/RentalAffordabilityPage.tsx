@@ -1313,10 +1313,24 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {comparisonProperties.map((prop, idx) => {
-                const evaluated = comparisonResult?.evaluatedProperties.find(
-                  (p) => p.property.propertyId === prop.propertyId || p.property.propertyTitle === prop.propertyTitle
+                const propId = prop.propertyId?.trim();
+                const hasAlignedList =
+                  comparisonResult?.evaluatedProperties.length === comparisonProperties.length;
+                const evaluated = propId
+                  ? comparisonResult?.evaluatedProperties.find(
+                      (p) => p.property.propertyId?.trim() === propId
+                    )
+                  : hasAlignedList
+                  ? comparisonResult?.evaluatedProperties[idx]
+                  : undefined;
+                const bestId = comparisonResult?.bestChoicePropertyId?.trim();
+                const evaluatedId = evaluated?.property.propertyId?.trim();
+                const isBest = Boolean(
+                  bestId &&
+                    evaluatedId &&
+                    bestId === evaluatedId &&
+                    (!propId || propId === evaluatedId)
                 );
-                const isBest = comparisonResult?.bestChoicePropertyId === prop.propertyId;
 
                 return (
                   <div
@@ -1475,7 +1489,9 @@ export const RentalAffordabilityPage: React.FC<RentalAffordabilityPageProps> = (
                         <div className="flex justify-between items-center">
                           <span className="text-slate-400">Post-Move Runway:</span>
                           <span className="font-mono text-slate-200">
-                            {evaluated.postMoveInEmergencyRunwayMonths} months
+                            {evaluated.postMoveInEmergencyRunwayMonths != null
+                              ? `${evaluated.postMoveInEmergencyRunwayMonths} months`
+                              : 'Unavailable'}
                           </span>
                         </div>
 

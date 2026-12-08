@@ -5,7 +5,6 @@ import type {
 import {
   findInvalidOptionalPropertyField,
   findInvalidOptionalUserField,
-  isOptionalNonNegativeFinite,
   isPositiveFinite,
 } from './affordabilityState.ts';
 
@@ -104,12 +103,18 @@ export function validateAdvisoryInputs(
     };
   }
 
-  if (!isOptionalNonNegativeFinite(userProfile.customHousingRatioPercentage)) {
-    return {
-      valid: false,
-      reason: 'invalid-optional',
-      message: 'Custom housing ratio must be a valid non-negative number.',
-    };
+  if (
+    userProfile.customHousingRatioPercentage !== undefined &&
+    userProfile.customHousingRatioPercentage !== null
+  ) {
+    const ratio = userProfile.customHousingRatioPercentage;
+    if (typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio < 10 || ratio > 60) {
+      return {
+        valid: false,
+        reason: 'invalid-optional',
+        message: 'Custom housing ratio must be a valid number between 10% and 60%.',
+      };
+    }
   }
 
   return { valid: true };

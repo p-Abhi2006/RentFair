@@ -93,10 +93,10 @@ export interface SingleAffordabilityResponse {
   brokerageFee: number;
   movingAndSetupCosts: number;
   totalMoveInCost: number;
-  currentLiquidSavings: number;
-  remainingSavingsAfterMoveIn: number;
-  moveInDrainPercentage: number;
-  postMoveInEmergencyRunwayMonths: number;
+  currentLiquidSavings: number | null;
+  remainingSavingsAfterMoveIn: number | null;
+  moveInDrainPercentage: number | null;
+  postMoveInEmergencyRunwayMonths: number | null;
   moveInAffordabilityStatus: 'WELL_FUNDED' | 'MODERATE_DRAIN' | 'HIGH_DRAIN' | 'INSUFFICIENT_FUNDS' | string;
   moveInStatusSummary: string;
   overallVerdict: 'RECOMMENDED' | 'PROCEED_WITH_CAUTION' | 'HIGH_RISK' | string;
@@ -184,7 +184,7 @@ export interface AdvisorCalculationReferences {
   rentToIncomeRatio: number;
   housingCostToIncomeRatio: number;
   totalMoveInCost: number;
-  remainingSavingsAfterMoveIn: number;
+  remainingSavingsAfterMoveIn: number | null;
   emergencyRunwayMonths: number | null;
   stressResilienceGrade: string;
   compoundCrisisDisposableIncome: number;
