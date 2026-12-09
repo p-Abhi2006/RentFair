@@ -10,7 +10,7 @@ For full-stack setup, screenshots, and honest limitations, see the root [README.
 
 - **Java & Framework:** Java 21 LTS, Spring Boot 3.3.4 (`RestClient`, Spring Data JPA, Jakarta Bean Validation, Spring Cache)
 - **Financial & Statistical Core:** Deterministic Java `BigDecimal` (`RoundingMode.HALF_UP`) budget, affordability, and 4-scenario stress-test engines; 4-tier comparable clustering with Median and Tukey `1.5 × IQR` outlier detection
-- **AI Integration:** Google Gemini API (`gemini-3.8-flash` via `GeminiLlmProvider`, bounded `1s`/`2s` retry on transient errors, resilient JSON parsing) with automatic failover to `RuleBasedFinancialAdvisorService` (`OpenAiLlmProvider` is a non-active stub)
+- **AI Integration:** Google Gemini API (`gemini-3.5-flash` via `GeminiLlmProvider`, bounded `1s`/`2s` retry on transient errors, resilient JSON parsing) with automatic failover to `RuleBasedFinancialAdvisorService` (`OpenAiLlmProvider` is a non-active stub)
 - **Database & Migrations:** PostgreSQL in production (`DatabaseConfig` auto-converts `postgres://` and `postgresql://` URIs) + embedded H2 (`MODE=PostgreSQL`) for zero-Docker local development, governed by Flyway (`V1`–`V3`) and `ddl-auto=validate`
 - **External Rental Source:** SerpApi Google Search (`https://serpapi.com/search`) protected by an application-wide outbound Bucket4j limiter
 - **Ingress Rate Limiting:** Per-IP Bucket4j token buckets backed by bounded Caffeine caches (`RateLimitingFilter` + `ClientIpResolver`)
@@ -54,7 +54,7 @@ Configuration binds from environment variables or a local `.env` file via `doten
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `GEMINI_API_KEY` | Optional | *(empty)* | Google Gemini API key. If omitted/invalid/unavailable, `AiFinancialAdvisorService` automatically fails over to `RuleBasedFinancialAdvisorService` |
-| `GEMINI_MODEL` | Optional | `gemini-3.8-flash` | Gemini model ID |
+| `GEMINI_MODEL` | Optional | `gemini-3.5-flash` | Gemini model ID |
 | `GEMINI_BASE_URL` | Optional | `https://generativelanguage.googleapis.com/v1beta/models` | Base endpoint URL for Gemini REST calls |
 | `SERPAPI_API_KEY` | **Yes** (for live search) | *(empty)* | SerpApi API key required for live `/api/rentals/search` and `/api/v1/market-comparison` |
 | `DATABASE_URL` | Optional | `jdbc:h2:mem:rentfair;DB_CLOSE_DELAY=-1;MODE=PostgreSQL` | JDBC or `postgres://` URI |
